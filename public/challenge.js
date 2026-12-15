@@ -154,13 +154,6 @@ function bindChalEvents() {
   cel('chalProvFilter')?.addEventListener('change', (e) => {
     chalState.filterProvince = e.target.value;
     renderFarmersTable();
-  if (chalState.activeTab === 'forecast') {
-    loadForecastMatrix();
-  } else if (chalState.activeTab === 'harvest') {
-    loadHarvestCuts();
-  } else if (chalState.activeTab === 'board2d') {
-    loadBoard2D();
-  }
   });
   cel('chalBtnGoBoard2D')?.addEventListener('click', () => showChalTab('board2d'));
 
@@ -226,6 +219,8 @@ function bindChalEvents() {
     if (cWrap) cWrap.hidden = false;
   });
 
+  if (window.matchMedia('(max-width: 768px)').matches) cel('btnBoardViewCards').click();
+
   // Harvest Tab
   cel('chalHarvestForm')?.addEventListener('submit', onSaveHarvestCut);
   cel('chalCutRound')?.addEventListener('change', () => window.chalOnCutRoundChange?.());
@@ -275,11 +270,17 @@ function bindChalEvents() {
 
   // Import / Export
   cel('chalExcelFileInput')?.addEventListener('change', onExcelFileSelected);
-  cel('chalBtnSeedReset')?.addEventListener('click', onResetBaseline);
+  cel('plotSearch').addEventListener('input', renderFarmersTable);
+  cel('macroSort').onchange = () => renderMacroStats(cel('chalMacroProvSelect').value);
+  cel('comparePlot').onchange = compareYield;
+  cel('compareYear').onchange = compareYield;
 }
 
 export function showChalTab(tab) {
   chalState.activeTab = tab;
+  const menu = cel('headerChallengeTabs').querySelector('.page-menu');
+  menu.selectedIndex =
+    [...document.querySelectorAll('[data-chal-tab]')].findIndex(btn => btn.dataset.chalTab === tab);
   try { localStorage.setItem('coconut_chal_active_tab', tab); } catch (e) {}
   document.querySelectorAll('[data-chal-tab]').forEach((b) => {
     b.classList.toggle('active', b.dataset.chalTab === tab);
@@ -293,13 +294,6 @@ export function showChalTab(tab) {
 
   if (tab === 'farmers') {
     renderFarmersTable();
-  if (chalState.activeTab === 'forecast') {
-    loadForecastMatrix();
-  } else if (chalState.activeTab === 'harvest') {
-    loadHarvestCuts();
-  } else if (chalState.activeTab === 'board2d') {
-    loadBoard2D();
-  }
     // The panel was just un-hidden: recompute the map size (Leaflet can't
     // measure a hidden container) and fit bounds on first display.
     refreshPlotMap();
@@ -307,7 +301,7 @@ export function showChalTab(tab) {
   if (tab === 'forecast') loadForecastMatrix();
   if (tab === 'harvest') loadHarvestCuts();
   if (tab === 'board2d') loadBoard2D();
-  if (tab === 'macro') renderMacroStats(chalState.filterProvince);
+  if (tab === 'macro') renderMacroStats(cel('chalMacroProvSelect').value);
   if (tab === 'dashboard') renderChalDashboard();
 }
 
@@ -327,6 +321,7 @@ async function loadAllChalData() {
   }
   populatePlotDropdowns();
   renderFarmersTable();
+  if (chalState.activeTab === 'dashboard') renderChalDashboard();
   if (chalState.activeTab === 'forecast') {
     loadForecastMatrix();
   } else if (chalState.activeTab === 'harvest') {
@@ -378,8 +373,7 @@ async function loadPlots() {
   }
 }
 
-function renderFarmerKpis() {
-  const plots = chalState.plots;
+function renderFarmerKpis(plots = chalState.plots) {
   const totalPlots = plots.length;
   const totalArea = plots.reduce((acc, p) => acc + (p.total_area_rai || 0), 0);
   const productiveArea = plots.reduce((acc, p) => acc + (p.productive_area_rai || 0), 0);
@@ -438,22 +432,28 @@ function renderFarmerKpis() {
   `;
 }
 
+function labelPlotCards(body) {
+  const headers = body.closest('table').tHead.rows[0].cells;
+  for (const row of body.rows) {
+    for (const cell of row.cells) cell.dataset.label = headers[cell.cellIndex].textContent;
+  }
+}
+
 function renderFarmersTable() {
   const tableBody = cel('chalFarmersTableBody');
   if (!tableBody) return;
 
-  const filtered = chalState.plots.filter((p) => {
-    if (chalState.filterProvince !== 'all' && p.province_code !== chalState.filterProvince) {
-      return false;
-    }
-    return true;
-  });
+  const query = cel('plotSearch').value.trim().toLowerCase();
+  const filtered = chalState.plots.filter(p =>
+    (chalState.filterProvince === 'all' || p.province_code === chalState.filterProvince) &&
+    [p.full_name, p.first_name, p.last_name, p.plot_label].join(' ').toLowerCase().includes(query));
+  renderFarmerKpis(filtered);
 
   // Keep the Form 1 plot map in sync with the table (province filter, CRUD)
   updatePlotMap(filtered, getProvinceLabel);
 
   if (filtered.length === 0) {
-    tableBody.innerHTML = `<tr><td colspan="10" class="text-center py-4 text-muted">ยังไม่มีข้อมูลแปลงเกษตรกร กด "บันทึกข้อมูลแปลงใหม่ (แบบฟอร์มที่ 1)" ด้านบนเพื่อเริ่มบันทึก</td></tr>`;
+    tableBody.innerHTML = `<tr><td colspan="10" class="text-center py-4 text-muted">ไม่พบแปลง ลองเปลี่ยนจังหวัดหรือคำค้น</td></tr>`;
     return;
   }
 
@@ -525,6 +525,7 @@ function renderFarmersTable() {
       </tr>
     `;
   }).join('');
+  labelPlotCards(tableBody);
 }
 
 function onOpenNewPlotModal() {
@@ -788,13 +789,6 @@ window.chalDeletePlot = async (id) => {
     await loadPlots();
     populatePlotDropdowns();
     renderFarmersTable();
-  if (chalState.activeTab === 'forecast') {
-    loadForecastMatrix();
-  } else if (chalState.activeTab === 'harvest') {
-    loadHarvestCuts();
-  } else if (chalState.activeTab === 'board2d') {
-    loadBoard2D();
-  }
     alert('ลบข้อมูลแปลงเรียบร้อยแล้ว');
   } catch (err) {
     alert('เกิดข้อผิดพลาดในการลบ: ' + err.message);
@@ -903,6 +897,7 @@ async function onSaveFarmerPlot(e) {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+    if (chalState.activeTab === 'io') cel('chalImportStatus').textContent = 'บันทึกแล้ว 1 แปลง · ' + payload.full_name;
     onClosePlotModal();
     await loadPlots();
     if (res?.id || res?.plot?.id) {
@@ -942,7 +937,7 @@ function populatePlotDropdowns() {
     return `<option value="${p.id}">${escapeHtml(p.plot_label)} - ${escapeHtml(p.full_name)} (${distText}${prov ? prov.label : p.province_code})${badge}</option>`;
   }).join('');
 
-  ['chalForecastPlotSelect', 'chalHarvestPlotSelect', 'chalBenchmarkPlotSelect'].forEach((id) => {
+  ['chalForecastPlotSelect', 'chalHarvestPlotSelect', 'chalBenchmarkPlotSelect', 'comparePlot'].forEach((id) => {
     const el = cel(id);
     if (el) {
       el.innerHTML = options || '<option value="">-- ยังไม่มีแปลงในระบบ --</option>';
@@ -2705,6 +2700,7 @@ function renderHarvestTable(cuts) {
       </tr>
     `;
   }).join('');
+  labelPlotCards(tableBody);
 }
 
 window.chalEditHarvest = (id) => {
@@ -2849,6 +2845,24 @@ function renderMacroStats(provCode) {
     return r.province_code === provCode || (r.is_total && r.province_code === 'western_region');
   });
 
+  // Preserve province headings and subtotals while sorting districts.
+  const key = cel('macroSort').value;
+  if (key) {
+    const groups = new Map();
+    for (const row of filtered) {
+      if (row.is_total) continue;
+      if (!groups.has(row.province_code)) groups.set(row.province_code, []);
+      groups.get(row.province_code).push(row);
+    }
+    for (const group of groups.values()) {
+      group.sort((a, b) => key === 'district_name'
+        ? a[key].localeCompare(b[key], 'th') : b[key] - a[key]);
+    }
+    filtered.forEach((row, i) => {
+      if (!row.is_total) filtered[i] = groups.get(row.province_code).shift();
+    });
+  }
+
   // Calculate Western region or province totals
   const totalRec = records.find((r) => r.is_total && (provCode === 'all' ? r.province_code === 'western_region' : r.province_code === provCode));
   if (totalRec) {
@@ -2934,8 +2948,49 @@ function renderBenchmarkComparison() {
 // 5. Analytics Dashboard
 // ==========================================
 
+async function compareYield() {
+  const target = cel('compareBars');
+  const plotId = cel('comparePlot').value;
+  const year = Number(cel('compareYear').value);
+  if (!plotId) {
+    target.textContent = 'ยังไม่มีแปลงให้เปรียบเทียบ';
+    return;
+  }
+  const status = document.createElement('p');
+  status.textContent = 'กำลังโหลดผลผลิต…';
+  target.replaceChildren(status);
+  try {
+    const [forecast, harvest] = await Promise.all([
+      chalApi('/api/challenge/forecast?plot_id=' + plotId + '&year=' + year),
+      chalApi('/api/challenge/harvest?plot_id=' + plotId)
+    ]);
+    if (!target.contains(status)) return;
+    const summary = forecast.plotSummary;
+    const estimate = summary?.activeTreesCount && forecast.plot?.productive_area_rai > 0 && forecast.plot?.trees_per_rai > 0
+      ? summary.estimatedPlotYieldPerYear : null;
+    const cuts = harvest.cuts.filter(c => c.cut_date >= (year - 543) + (year === 2569 ? '-11-01' : '-01-01')
+      && c.cut_date <= (year - 543) + '-12-31');
+    const actual = cuts.length ? cuts.reduce((n, cut) => n + Number(cut.total_yield), 0) : null;
+    const max = Math.max(estimate || 0, actual || 0, 1);
+    target.replaceChildren();
+    for (const [label, amount] of [['คาดการณ์จากต้นตัวอย่าง', estimate], ['ตัดจริงสะสม (' + cuts.length + ' รอบ)', actual]]) {
+      const line = document.createElement('label');
+      line.textContent = label + ' · ' + (amount == null ? 'ข้อมูลไม่เพียงพอ' : amount.toLocaleString() + ' ผล');
+      if (amount != null) {
+        const bar = document.createElement('progress');
+        bar.max = max;
+        bar.value = amount;
+        line.append(bar);
+      }
+      target.append(line);
+    }
+  } catch {
+    status.textContent = 'โหลดข้อมูลเปรียบเทียบไม่ได้ ลองเลือกแปลงอีกครั้ง';
+  }
+}
+
 function renderChalDashboard() {
-  renderFarmerKpis();
+  compareYield();
   // Update dashboard visual cards and breakdown
   const plots = chalState.plots;
   const standardCounts = {};
@@ -2963,56 +3018,47 @@ function renderChalDashboard() {
 // 6. Excel Import / Export
 // ==========================================
 
-function onExcelFileSelected(e) {
+async function onExcelFileSelected(e) {
   const file = e.target.files[0];
+  const status = cel('chalImportStatus');
+  const picker = cel('importPlotRow');
+  const review = cel('reviewPlot');
+  picker.hidden = review.hidden = true;
+  picker.replaceChildren();
+  review.onclick = null;
+  status.textContent = '';
   if (!file) return;
-
-  const statusEl = cel('chalImportStatus');
-  if (statusEl) {
-    statusEl.textContent = `กำลังอ่านไฟล์ "${file.name}" (${(file.size / 1024).toFixed(1)} KB)...`;
-    statusEl.className = 'status info';
-  }
-
-  // Read file and parse sheets
-  const reader = new FileReader();
-  reader.onload = async (event) => {
-    try {
-      // In modern browser or demo mode, if this is the uploaded original excel, send to import API
-      const res = await chalApi('/api/challenge/import', {
-        method: 'POST',
-        body: JSON.stringify({
-          plots: [],
-          forecasts: [],
-          harvestCuts: [],
-          macroStats: [],
-        }),
-      });
-      if (statusEl) {
-        statusEl.textContent = `นำเข้าสำเร็จ: ระบบตรวจพบและประมวลผลไฟล์ "${file.name}" เรียบร้อยแล้ว`;
-        statusEl.className = 'status success';
-      }
-      loadAllChalData();
-    } catch (err) {
-      if (statusEl) {
-        statusEl.textContent = `เกิดข้อผิดพลาดในการนำเข้า: ${err.message}`;
-        statusEl.className = 'status error';
-      }
-    }
-  };
-  reader.readAsArrayBuffer(file);
-}
-
-async function onResetBaseline() {
-  if (!confirm('ต้องการโหลดชุดข้อมูลสถิติ 2569 และแปลงทดสอบตั้งต้นกลับมาใหม่หรือไม่?')) return;
   try {
-    await chalApi('/api/challenge/import', {
-      method: 'POST',
-      body: JSON.stringify({ plots: [], forecasts: [], harvestCuts: [], macroStats: [] }),
-    });
-    alert('โหลดข้อมูลตั้งต้นเรียบร้อยแล้ว');
-    loadAllChalData();
+    if (file.size > 10000000) throw new Error('ไฟล์ต้องไม่เกิน 10 MB');
+    const xml = await file.text();
+    if (file !== e.target.files[0]) return;
+    if (/<!DOCTYPE/i.test(xml)) throw new Error('รูปแบบ XML ไม่รองรับ');
+    const doc = new DOMParser().parseFromString(xml, 'application/xml');
+    const rows = [...doc.querySelectorAll('Worksheet:first-of-type Table Row')];
+    const cells = row => [...row.children].map(cell => cell.textContent.trim());
+    if (doc.querySelector('parsererror') || !rows.length || cells(rows[0])[1] !== 'ชื่อ - สกุล'
+        || cells(rows[0])[8] !== 'จำนวนต้น/ไร่' || rows.some(row => row.children.length !== 16 || row.querySelector('[*|Index]'))) {
+      throw new Error('โปรดใช้ไฟล์ Excel XML แบบที่ 1 ตามรูปแบบที่ส่งออกจากระบบ');
+    }
+    const plots = rows.slice(2).map(cells).filter(row => row[1]);
+    if (!plots.length) throw new Error('ไม่พบรายชื่อในแบบที่ 1');
+    plots.forEach((row, i) => picker.add(new Option(row[0] + ' · ' + row[1], i)));
+    status.textContent = 'พบ ' + plots.length + ' แถว ยังไม่ได้บันทึก';
+    picker.hidden = review.hidden = false;
+    review.onclick = () => {
+      const row = plots[picker.selectedIndex];
+      if (chalState.plots.some(p => p.full_name === row[1]) &&
+          !confirm('พบชื่อนี้ในทะเบียนแล้ว ต้องการเปิดแบบฟอร์มสำหรับแปลงใหม่หรือไม่')) return;
+      onOpenNewPlotModal();
+      const fields = ['FarmerNo', 'FullName', 'Address', 'Age', 'Phone', 'TotalArea', 'ProductiveArea',
+        'PlantAge', 'TreesPerRai', 'CoordZone', 'CoordX', 'CoordY', 'Standard', 'SoilSeries', 'CostPerRai', 'IncomePerRai'];
+      fields.forEach((field, i) => { cel('chalPlot' + field).value = row[i]; });
+      if (!cel('chalPlotProvince').disabled) cel('chalPlotProvince').value = '';
+      if (!cel('chalPlotDistrict').disabled) cel('chalPlotDistrict').value = '';
+      updatePlotCalcSummary();
+    };
   } catch (err) {
-    alert('เกิดข้อผิดพลาด: ' + err.message);
+    status.textContent = err.message;
   }
 }
 

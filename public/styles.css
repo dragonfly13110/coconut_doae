@@ -24,7 +24,7 @@
 * { box-sizing: border-box; }
 
 html, body {
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 body {
@@ -7018,15 +7018,18 @@ th {
     position: static;
     max-height: none;
   }
-  .forecast-sidebar-panel .point-tabs-bar {
-    display: flex !important;
-    overflow-x: auto !important;
-  }
+  .forecast-sidebar-panel .point-tabs-bar,
   .forecast-sidebar-panel .tree-tabs-bar {
-    display: flex !important;
-    flex-direction: row !important;
-    overflow-x: auto !important;
+    display: grid !important;
+    grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)) !important;
   }
+  .forecast-sidebar-panel .tree-tab-btn {
+    flex-wrap: wrap;
+    gap: 3px;
+    white-space: normal !important;
+  }
+  .forecast-sidebar-panel .point-tab-btn:last-child { grid-column: auto !important; }
+
 }
 
 /* ==========================================
@@ -7103,4 +7106,128 @@ th {
 
 .chal-save-toast {
   box-shadow: 0 10px 25px -5px rgba(0,0,0,0.18), 0 8px 10px -6px rgba(0,0,0,0.12) !important;
+}
+
+/* Compact workspace */
+@media screen {
+  .shell-header { padding: 7px 18px; gap: 5px; }
+  .shell-main { padding-top: 12px; }
+  .header-top-row { gap: 6px; }
+  .brand-block p:last-child, .mode-desc, .badge-new-mode { display: none; }
+  .mode-btn, .tabs .tab { padding: 7px 10px; }
+  .workspace > .panel { padding: 16px; }
+  .section-head { margin-bottom: 12px; }
+  .section-head h2 { font-size: clamp(18px, 1.5vw, 22px); }
+  .page-menu { display: none; }
+  .button { border-radius: 8px; }
+  .button:focus-visible, summary:focus-visible, .btn-icon:focus-visible { outline: 3px solid #147a62; outline-offset: 2px; }
+  .fold-panel { margin-block: 12px; border: 1px solid var(--line); border-radius: 10px; }
+  .fold-panel > summary { padding: 10px 14px; color: var(--primary-strong); font-weight: 600; cursor: pointer; }
+  .fold-panel > :nth-child(2) { margin: 0 !important; box-shadow: none; }
+  .stats, .summary-cards, .audit-kpi-grid, .chal-kpi-grid { gap: 9px; margin-block: 12px; }
+  .stat, .summary-card, .audit-kpi-card, .chal-kpi-grid .kpi-card {
+    min-width: 0; padding: 10px 12px; gap: 8px; box-shadow: none; overflow-wrap: anywhere;
+  }
+  .chal-kpi-grid .kpi-icon, .audit-kpi-grid .kpi-icon { width: 34px; height: 34px; font-size: 18px; flex-shrink: 0; }
+  .stat .metric-value, .summary-card .card-value, .kpi-card .kpi-val { font-size: 19px; line-height: 1.3; }
+  #outlierPanel { border-left: 4px solid #b63c18; background: #fff8ee; }
+  #outlierSummary strong, #outlierTable td:last-child { color: #a33313; font-weight: 700; }
+  #outlierSummary strong { font-size: 20px; }
+  #entryTab, #chalTab_harvest, #chalHarvestForm { overflow: visible; }
+  #chalHarvestForm > div:has(> #chalHarvestSubmitBtn) { width: fit-content; margin-left: auto; }
+  #entryForm > button[type=submit], #chalHarvestForm > div:has(> #chalHarvestSubmitBtn) {
+    position: sticky; bottom: 6px; z-index: 4; box-shadow: 0 3px 12px #183e2c22;
+  }
+  #entryForm :is(input, select), #chalHarvestForm input { scroll-margin-block: 150px 80px; }
+  #bunchTab .table-wrap { max-height: 58vh; }
+  #bunchTable th { position: sticky; top: 0; z-index: 2; }
+  #bunchTable :is(th, td):first-child { position: sticky; left: 0; background: #edf5f1; z-index: 1; }
+  #bunchTable th:first-child { z-index: 3; }
+  #chalTab_farmers .dashboard-actions { flex: 1; justify-content: flex-end; }
+  #plotSearch, #chalProvFilter { width: 175px; min-height: 39px; padding: 7px 10px; }
+  .forecast-sidebar-panel { top: 130px; max-height: calc(100vh - 150px); }
+  .f-sidebar-card, #chalHarvestForm { padding: 12px !important; }
+  #chalHarvestForm .form-grid-3 { gap: 10px; }
+  #chalHarvestForm .form-grid-3:has(#chalCutTotalYield) { border-top: 1px solid var(--line); padding-top: 12px; }
+  #chalBoardStatusPills { display: flex; flex-wrap: wrap; gap: 6px; }
+  #chalBoardStatusPills .pill-incomplete:not(.active) { background: #fff4dc; color: #8c4206; border-color: #dc9031; }
+  .macro-sort { max-width: 300px; }
+  #yieldComparison { margin-bottom: 14px; }
+  .compare-fields { display: grid; grid-template-columns: minmax(0, 2fr) minmax(160px, 1fr); gap: 10px; margin: 10px 0; }
+  .compare-fields > label, .compare-fields select { min-width: 0; width: 100%; }
+  #compareBars label { margin: 8px 0; }
+  #compareBars progress { width: 100%; accent-color: #34759c; height: 18px; }
+  #compareBars label + label progress { accent-color: #11794c; }
+  #chalTab_io .visual-panel > p { font-size: 14px; margin-block: 10px; }
+  #chalTab_io .button { white-space: normal; }
+  #reviewPlot { margin-top: 10px; }
+  .coconut-header-banner { padding: 12px 16px; margin-bottom: 10px; }
+  .coconut-header-copy h2 { font-size: 20px; }
+  .coconut-header-copy p, .coconut-kicker { display: none; }
+  .coconut-atlas-container { height: clamp(520px, 79dvh, 950px); }
+  .knowledge-subnav-bar { padding: 6px; margin-bottom: 10px; }
+}
+@media screen and (min-width: 1200px) {
+  #chalFarmerKpis { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
+@media screen and (max-width: 1100px) {
+  .shell-header { position: static; }
+  nav.tabs { display: block !important; padding: 0 !important; }
+  nav.tabs[hidden], nav.tabs > button { display: none !important; }
+  nav.tabs .page-menu { display: block; width: 100%; color: var(--primary-strong); font-weight: 600; background: #eef8f3; }
+  .plot-cards, .plot-cards tbody { display: block; width: 100%; min-width: 0 !important; }
+  .plot-cards thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .plot-cards tr { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px 12px; padding: 12px; border-bottom: 3px solid #d6e9df; }
+  .plot-cards tbody td {
+    display: block; padding: 2px !important; white-space: normal !important; text-align: left !important;
+    font-size: 14px; border: none; overflow-wrap: anywhere;
+  }
+  .plot-cards td::before { content: attr(data-label); display: block; color: #52685d; font-size: 12px; font-weight: 500; }
+  .plot-cards td:is(:nth-child(3), :last-child, [colspan]), .farmer-table td:nth-child(4) { grid-column: 1 / -1; }
+  .farmer-table td:nth-child(4) div { min-width: 0; display: inline; }
+  .plot-cards td:last-child::before { display: none; }
+  .plot-cards .btn-icon { min-width: 42px; min-height: 42px; margin: 2px; }
+}
+@media screen and (max-width: 768px) {
+  .shell-header { padding: 6px 10px !important; gap: 4px !important; }
+  .header-right-group { width: 100%; gap: 4px; flex-wrap: wrap; }
+  .brand-block p:last-child, .mode-desc, .badge-new-mode, .mode-icon { display: none !important; }
+  .mode-navigation-bar { padding: 0 !important; width: 100%; }
+  .mode-switcher-pill { flex-direction: row !important; padding: 2px !important; }
+  .mode-btn { flex: 1; min-width: 0; justify-content: center; padding: 6px 2px !important; white-space: normal; }
+  .mode-name { font-size: 12px !important; }
+  .session-block { padding-top: 2px !important; }
+  .login-panel { order: -1; }
+  .login-copy { min-height: 140px !important; }
+  #entryForm { grid-template-columns: repeat(2,minmax(0,1fr)) !important; gap: 8px !important; }
+  #entryForm > * { grid-column: 1 / -1; min-width: 0; }
+  #entryForm > label:has(#round, #province, #weight, #circum) { grid-column: auto; }
+  #entryForm .grade-card-fields { grid-template-columns: minmax(0, 1fr) 29% !important; }
+  #entryForm .grade-card-fields label, #entryForm .stepper-wrap input { min-width: 0; }
+  #entryForm .step-btn { padding: 0 4px; min-width: 36px !important; }
+  #entryForm .stepper-input { padding-inline: 1px; }
+  #entryForm .grade-card { padding: 8px !important; }
+  .workspace :is(.stats,.summary-cards,.audit-kpi-grid,.chal-kpi-grid) {
+    grid-template-columns: repeat(2,minmax(0,1fr)) !important; gap: 7px !important;
+  }
+  .workspace :is(.stat,.summary-card,.kpi-card,.audit-kpi-card) { padding: 9px !important; }
+  .workspace .kpi-icon { display: none !important; }
+  .workspace :is(.kpi-body, .kpi-info, .metric-value, .kpi-val) { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+  #economyTab .comp-bar-row { grid-template-columns: minmax(0, 1fr) !important; gap: 5px !important; }
+  #economyTab .comp-bar-row strong { text-align: left; }
+  #economyTab .comp-bar-row small { width: auto !important; }
+  .economy-grid, .compare-fields, .forecast-workspace-split { grid-template-columns: minmax(0, 1fr) !important; }
+  .forecast-sidebar-panel { position: static; max-height: none; gap: 6px; }
+  #chalTab_farmers .dashboard-actions { width: 100%; display: grid !important; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px !important; }
+  #chalTab_farmers .dashboard-actions > * { width: 100%; white-space: normal !important; min-width: 0; font-size: 13px; padding: 6px; }
+  #chalHarvestForm .form-grid-3 { grid-template-columns: repeat(2,minmax(0,1fr)) !important; }
+  #chalHarvestForm .form-grid-3 > label:has(#chalHarvestPlotSelect, #chalCutNotes, #chalCutEstRevenue) { grid-column: 1 / -1; }
+  #chalHarvestForm > div:has(> #chalHarvestSubmitBtn), #chalHarvestSubmitBtn { width: 100%; }
+  #chalBoardStatusPills { display: grid !important; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  #chalBoardStatusPills button { white-space: normal; padding: 6px; }
+  .coconut-header-stats { display: none; }
+  .coconut-atlas-container { height: max(580px, 80dvh) !important; }
+}
+@media screen and (max-width: 355px) {
+  #entryForm .grade-card-fields { grid-template-columns: minmax(0, 1fr) !important; }
 }

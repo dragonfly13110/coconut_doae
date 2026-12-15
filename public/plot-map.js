@@ -637,7 +637,7 @@ function syncLabelZoom() {
 // ---------------------------------------------------------------------------
 
 function createSearchControl() {
-  return L.Control.extend({
+  const Control = L.Control.extend({
     options: { position: 'topleft' },
     onAdd() {
       const div = L.DomUtil.create('div', 'pm-control pm-search');
@@ -659,10 +659,11 @@ function createSearchControl() {
       return div;
     },
   });
+  return new Control();
 }
 
 function createSummaryControl() {
-  return L.Control.extend({
+  const Control = L.Control.extend({
     options: { position: 'topright' },
     onAdd() {
       summaryEl = L.DomUtil.create('div', 'pm-control pm-summary');
@@ -672,6 +673,7 @@ function createSummaryControl() {
       return summaryEl;
     },
   });
+  return new Control();
 }
 
 function updateSummary() {
@@ -694,7 +696,7 @@ function updateSummary() {
 }
 
 function createLegendControl() {
-  return L.Control.extend({
+  const Control = L.Control.extend({
     options: { position: 'bottomright' },
     onAdd() {
       legendEl = L.DomUtil.create('div', 'pm-control pm-legend');
@@ -703,6 +705,7 @@ function createLegendControl() {
       return legendEl;
     },
   });
+  return new Control();
 }
 
 function updateLegend() {
@@ -726,7 +729,7 @@ function updateLegend() {
 }
 
 function createCoordReadoutControl() {
-  return L.Control.extend({
+  const Control = L.Control.extend({
     options: { position: 'bottomleft' },
     onAdd() {
       coordEl = L.DomUtil.create('div', 'pm-control pm-coords');
@@ -736,6 +739,7 @@ function createCoordReadoutControl() {
       return coordEl;
     },
   });
+  return new Control();
 }
 
 let coordFrame = null;
@@ -752,7 +756,7 @@ function onMapMouseMove(e) {
 }
 
 function createViewToolsControl() {
-  return L.Control.extend({
+  const Control = L.Control.extend({
     options: { position: 'bottomright' },
     onAdd() {
       const div = L.DomUtil.create('div', 'pm-control pm-view-tools');
@@ -774,4 +778,5 @@ function createViewToolsControl() {
       return div;
     },
   });
+  return new Control();
 }

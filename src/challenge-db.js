@@ -1,4 +1,4 @@
-import macroBaseline from './macro-baseline.json';
+import macroBaseline from './macro-baseline.json' with { type: 'json' };
 
 export const CHALLENGE_PROVINCES = [
   { code: 'ratchaburi', label: 'ราชบุรี' },

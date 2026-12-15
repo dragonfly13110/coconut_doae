@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ระบบติดตามสถานการณ์การผลิตมะพร้าวน้ำหอม กรมส่งเสริมการเกษตร - DOAE</title>
-  <link rel="stylesheet" href="/styles.css?v=2.10">
+  <link rel="stylesheet" href="/styles.css?v=2.11">
   <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/vendor/leaflet/MarkerCluster.css">
   <link rel="stylesheet" href="/vendor/leaflet/MarkerCluster.Default.css">
@@ -283,11 +283,11 @@
             <div class="photo-attachment-head">
               <div>
                 <strong class="photo-head-title">
-                  📷 ภาพถ่ายทะลายมะพร้าวและแปลง (Cloudflare D1)
+                  📷 ภาพถ่ายทะลายมะพร้าวและแปลง
                   <span id="photoCountBadge" class="photo-count-badge" style="display:none;">0 รูป</span>
                 </strong>
                 <p class="photo-head-sub">
-                  ถ่ายจากกล้องมือถือหรือเลือกรูปภาพ ระบบจะย่อขนาด WebP (~50-80 KB) จัดเก็บลง D1 อัตโนมัติ ปลอดภัย ไม่ต้องใช้บัตรเครดิต
+                  ถ่ายจากกล้องมือถือหรือเลือกรูปภาพ ระบบจะย่อขนาดภาพให้อัตโนมัติ
                 </p>
               </div>
               <div class="photo-head-actions">
@@ -982,7 +982,8 @@
             <h2>ทะเบียนแปลงและข้อมูลเกษตรกร</h2>
           </div>
           <div class="dashboard-actions" style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
-            <select id="chalProvFilter" style="padding: 8px 12px; border-radius: 8px; border: 1px solid var(--line); font-size: 13px;">
+            <input type="search" id="plotSearch" aria-label="ค้นหาชื่อหรือแปลง" placeholder="ค้นหาชื่อหรือแปลง">
+            <select aria-label="จังหวัด" id="chalProvFilter" style="padding: 8px 12px; border-radius: 8px; border: 1px solid var(--line); font-size: 13px;">
               <option value="all">ทุกจังหวัดเป้าหมาย</option>
               <option value="ratchaburi">ราชบุรี</option>
               <option value="nakhon_pathom">นครปฐม</option>
@@ -997,7 +998,7 @@
         <div id="chalFarmerKpis" class="chal-kpi-grid"></div>
 
         <div class="table-wrap">
-          <table class="data-table farmer-table">
+          <table class="data-table farmer-table plot-cards">
             <thead>
               <tr>
                 <th style="width: 50px;">ลำดับ</th>
@@ -1296,7 +1297,7 @@
             <span style="color:#cbd5e1; font-size:13px;">|</span>
             <div id="chalSaveStatusBadge" style="font-size:12px; font-weight:600; color:#15803d; display:flex; align-items:center; gap:6px;">
               <span class="status-pulse-dot" style="width:8px; height:8px; border-radius:50%; background:#22c55e; display:inline-block; flex-shrink:0;"></span>
-              <span id="chalSaveStatusText">บันทึกข้อมูลลงฐานข้อมูลแล้ว (พร้อมใช้งาน)</span>
+              <span id="chalSaveStatusText">พร้อมกรอกข้อมูล</span>
             </div>
           </div>
           <div style="display:flex; align-items:center; gap:8px; margin-left:auto;">
@@ -1323,7 +1324,7 @@
                 ยอดรวมผลผลิตต้นนี้: <span id="chalBottomGrandTotal" class="text-success" style="font-size:18px; font-weight:800;">0 ผล</span>
               </div>
               <div id="chalBottomSaveStatus" style="font-size:12.5px; color:#64748b; margin-top:3px;">
-                กดปุ่มด้านขวาเพื่อบันทึกข้อมูลลงฐานข้อมูลระบบ (มั่นใจได้ 100% ว่าข้อมูลไม่สูญหาย)
+                กดปุ่มด้านขวาเพื่อบันทึกข้อมูลลงฐานข้อมูลระบบ (ตรวจสอบสถานะหลังบันทึก)
               </div>
             </div>
             <div style="display:flex; align-items:center; gap:10px;">
@@ -1636,7 +1637,7 @@
 
         <!-- Harvest cuts table -->
         <div class="table-wrap">
-          <table class="data-table">
+          <table class="data-table plot-cards">
             <thead>
               <tr>
                 <th style="width:50px;">รอบ</th>
@@ -1651,7 +1652,7 @@
                 <th class="text-right">ผลควบ (ผล)</th>
                 <th class="text-right">ผลเสีย (ผล)</th>
                 <th class="text-right">มูลค่ารวม (บาท)</th>
-                <th class="text-center" style="width:60px;">ลบ</th>
+                <th class="text-center" style="width:60px;">จัดการ</th>
               </tr>
             </thead>
             <tbody id="chalHarvestTableBody">
@@ -1938,7 +1939,16 @@
           <div id="chalBenchmarkResult"></div>
         </div>
 
-        <!-- 28 Districts Table -->
+        <label class="macro-sort">เรียงอำเภอภายในจังหวัด
+          <select id="macroSort">
+            <option value="">ตามลำดับเดิม</option>
+            <option value="district_name">ชื่ออำเภอ ก ถึง ฮ</option>
+            <option value="standing_area_rai">พื้นที่ยืนต้นมากที่สุด</option>
+            <option value="productive_area_rai">พื้นที่ให้ผลมากที่สุด</option>
+            <option value="total_yield_fruit">ผลผลิตรวมมากที่สุด</option>
+            <option value="yield_per_productive_rai">ผลผลิตต่อไร่มากที่สุด</option>
+          </select>
+        </label>
         <div class="macro-table-wrap">
           <table class="data-table">
             <thead>
@@ -2006,6 +2016,18 @@
             <h2>แดชบอร์ดสรุปผลการผลิตและการคาดการณ์</h2>
           </div>
         </div>
+
+        <section class="visual-panel" id="yieldComparison">
+          <h3>ผลผลิตคาดการณ์เทียบกับยอดตัดที่บันทึก (ผล)</h3>
+          <div class="compare-fields">
+            <label>แปลง<select id="comparePlot"></select></label>
+            <label>ช่วงเวลา<select id="compareYear">
+              <option value="2570">ปี 2570</option>
+              <option value="2569">พ.ย. ถึง ธ.ค. 2569</option>
+            </select></label>
+          </div>
+          <div id="compareBars" aria-live="polite"></div>
+        </section>
 
         <div class="chal-2col-grid" style="display:grid; grid-template-columns:1fr 1fr; gap:20px;">
           <div class="visual-panel">
@@ -2086,19 +2108,13 @@
           <div class="visual-panel" style="padding:24px;">
             <div style="font-size:32px; margin-bottom:8px;">📥</div>
             <h3 style="font-size:16px; margin-bottom:6px;">นำเข้าไฟล์ Excel เข้าระบบ</h3>
-            <p style="font-size:13px; color:var(--muted); margin-bottom:14px;">
-              เลือกไฟล์ <code>ชุดข้อมูบเข้าระบบมะพร้าวน้ำหอม.xlsx</code> เพื่อนำเข้าข้อมูลแปลง คาดการณ์ และรอบตัดเข้าสู่ฐานข้อมูล D1
-            </p>
-            <label class="dropzone-box" style="display:block;">
-              <span style="font-size:24px; display:block; margin-bottom:4px;">📁</span>
-              <strong style="font-size:14px; color:var(--primary);">คลิกเพื่อเลือกไฟล์ หรือลากไฟล์มาวางที่นี่</strong>
-              <small style="display:block; color:var(--muted); margin-top:4px;">รองรับไฟล์ .xlsx / .xls</small>
-              <input type="file" id="chalExcelFileInput" accept=".xlsx,.xls" style="display:none;" />
-            </label>
-            <p id="chalImportStatus" class="status" style="margin-top:10px;"></p>
-            <div style="margin-top:16px; border-top:1px dashed #d5e5dc; padding-top:12px;">
-              <button id="chalBtnSeedReset" class="button ghost small" type="button">🔄 โหลดข้อมูลตัวอย่างและสถิติ 2569 เริ่มต้น</button>
-            </div>
+            <p>1. เลือกไฟล์ Excel XML (.xls) ที่ส่งออกจากระบบ หรือไฟล์ .xml</p>
+            <input type="file" id="chalExcelFileInput" aria-label="เลือกไฟล์ทะเบียนแปลง" accept=".xml,.xls">
+            <p>2. เลือกแถวจากแบบที่ 1 แล้วตรวจสอบจังหวัด อำเภอ และข้อมูลแปลง</p>
+            <select id="importPlotRow" aria-label="เลือกแถวทะเบียนแปลง" hidden></select>
+            <button type="button" id="reviewPlot" class="button ghost" hidden>ตรวจสอบก่อนเพิ่มแปลง</button>
+            <p>3. กดบันทึกในแบบฟอร์มเพื่อเพิ่มทีละแปลง ข้อมูลคาดการณ์และรอบตัดจะไม่ถูกนำเข้า</p>
+            <p id="chalImportStatus" role="status"></p>
           </div>
         </div>
 
@@ -2115,7 +2131,7 @@
               <div class="tab-guide-card-icon">📘</div>
               <h4>หน้านี้คืออะไร?</h4>
               <p>
-                <strong>ศูนย์กลางแลกเปลี่ยนและสำรองข้อมูล (Data Exchange & Backup Gateway):</strong> รองรับการดาวน์โหลดข้อมูลระบบทั้งหมดเป็นไฟล์ Excel 4 แบบ ตรงตามโครงสร้างกรมส่งเสริมการเกษตร 100% และนำเข้าไฟล์กลับเข้าสู่ระบบฐานข้อมูล Cloudflare D1
+                ส่งออกข้อมูล 4 แบบ และใช้แบบที่ 1 ช่วยกรอกทะเบียนแปลงใหม่
               </p>
             </div>
             <div class="tab-guide-card">
@@ -2123,8 +2139,7 @@
               <h4>จะบันทึกยังไง?</h4>
               <ol>
                 <li><strong>ดาวน์โหลดข้อมูล (Export):</strong> กดปุ่ม <em>"📥 ดาวน์โหลดไฟล์ Excel (ชุดข้อมูลมะพร้าวน้ำหอม)"</em> ระบบจะสร้างไฟล์ .xls ที่มีครบทั้ง 4 แบบ ให้ทันที</li>
-                <li><strong>นำเข้าไฟล์ (Import):</strong> คลิกกล่องนำเข้า หรือลากไฟล์ Excel/CSV ที่จัดเตรียมตามแบบฟอร์มมาวาง ระบบจะอัปโหลดและบันทึกเข้า D1 ทันที</li>
-                <li><strong>กู้คืนค่าเริ่มต้น (Seed Reset):</strong> กดปุ่ม <em>"🔄 โหลดข้อมูลตัวอย่างและสถิติ 2569 เริ่มต้น"</em> เพื่อรีเซ็ตเป็นชุดข้อมูลมาตรฐาน</li>
+                <li><strong>นำเข้าไฟล์ (Import):</strong> เลือกไฟล์ Excel XML จากระบบ แล้วตรวจและยืนยันแปลงใหม่ทีละรายการ</li>
               </ol>
             </div>
             <div class="tab-guide-card">
@@ -2330,12 +2345,18 @@
             </label>
           </div>
 
+          <div class="form-grid-2" style="margin-top:14px">
+            <label>ต้นทุน (บาท/ไร่)<input id="chalPlotCostPerRai" type="number" min="0" step="any"></label>
+            <label>รายได้ (บาท/ไร่)<input id="chalPlotIncomePerRai" type="number" min="0" step="any"></label>
+          </div>
+
           <div class="modal-actions">
             <button id="chalBtnCancelPlot" type="button" class="button ghost">ยกเลิก</button>
             <button type="submit" class="button primary" id="chalPlotSubmitBtn">💾 บันทึกข้อมูลแปลง</button>
           </div>
         </form>
       </div>
+    </div>
     <!-- Photo Viewer Modal / Lightbox -->
     <div id="photoLightboxModal" class="modal-backdrop" hidden>
       <div class="modal-card" style="max-width: 680px;">
@@ -2416,14 +2437,14 @@
             <strong style="font-size:14px; display:block; margin-bottom:4px;">เลือกไฟล์ CSV สำหรับนำเข้า</strong>
             <p style="font-size:12px; color:var(--muted); margin-bottom:12px;">รองรับไฟล์ .csv (UTF-8) คอลัมน์: round, province_code, plot, bunch, quality, below, domestic, damaged...</p>
             <input type="file" id="batchCsvFileInput" accept=".csv,text/csv" style="display:none;">
-            <button type="button" id="btnSelectCsvFile" class="button primary small">เลือกไฟล์ CSV จากเครื่อง</button>
+            <button type="button" id="btnSelectCsvFile" class="button primary small">1. เลือกไฟล์ CSV</button>
             <span id="selectedCsvFilename" style="display:block; margin-top:8px; font-size:12px; font-weight:600; color:var(--primary);"></span>
           </div>
 
           <!-- Preview & Anomaly Table -->
           <div id="importPreviewWrap" style="margin-top:16px; display:none;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:6px;">
-              <h4 style="margin:0; font-size:14px; color:var(--ink);">ผลการตรวจเช็คไฟล์ก่อนนำเข้า (Pre-flight Validation)</h4>
+              <h4 style="margin:0; font-size:14px; color:var(--ink);">2. ตรวจข้อมูลก่อนยืนยัน</h4>
               <div id="importSummaryBadges" style="display:flex; gap:6px; font-size:12px;"></div>
             </div>
             <div class="table-wrap" style="max-height:240px; overflow-y:auto; border:1px solid var(--line); border-radius:6px;">
@@ -2449,7 +2470,7 @@
         </div>
         <div class="modal-actions" style="padding:14px 20px; background:#f8fafc; border-top:1px solid var(--line); display:flex; justify-content:flex-end; gap:8px;">
           <button type="button" id="btnCancelBatchImport" class="button ghost">ปิด</button>
-          <button type="button" id="btnCommitBatchImport" class="button primary" disabled>🚀 ยืนยันบันทึกข้อมูลลงฐานข้อมูล</button>
+          <button type="button" id="btnCommitBatchImport" class="button primary" disabled>3. ยืนยันบันทึกข้อมูล</button>
         </div>
       </div>
     </div>

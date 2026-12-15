@@ -114,6 +114,28 @@ async function init() {
   fillSelect(el('province'), PROVINCES, 'code', 'label');
   fillNumberSelect(el('round'), 1, 6, 'รอบที่ ');
   fillNumberSelect(el('plot'), 1, 10, 'แปลงที่ ');
+  // Keep the original controls and their event handlers in both layouts.
+  for (const nav of document.querySelectorAll('nav.tabs')) {
+    const menu = document.createElement('select');
+    menu.className = 'page-menu';
+    menu.setAttribute('aria-label', nav.getAttribute('aria-label'));
+    const tabs = [...nav.querySelectorAll('button')];
+    tabs.forEach((tab, i) => menu.add(new Option((tab.querySelector('span') || tab).textContent.trim(), i)));
+    menu.onchange = () => tabs[menu.selectedIndex].click();
+    nav.append(menu);
+  }
+  for (const panel of document.querySelectorAll('.instructions-panel, .tab-guide-box, .economy-config-panel, #chalBaselineBox')) {
+    const details = document.createElement('details');
+    details.className = 'fold-panel';
+    const summary = document.createElement('summary');
+    summary.textContent = panel.id === 'chalBaselineBox' ? 'รายละเอียดและเครื่องมือคาดการณ์จากฐานปี 2569'
+      : panel.matches('.economy-config-panel') ? 'ปรับสมมติฐานราคา พื้นที่ และผลผลิต' : 'ดูคู่มือการใช้งาน';
+    panel.before(details);
+    details.append(summary, panel);
+  }
+  const audit = el('auditTab').querySelectorAll('.audit-section-panel');
+  audit[0].before(audit[1]);
+  el('statsSummaryCards').after(el('outlierPanel'));
   bindEvents();
   try {
     const config = await api('/api/config');
@@ -1206,6 +1228,8 @@ function showLogin() {
 
 function showTab(tab) {
   state.activeTab = tab;
+  const menu = el('appView').querySelector('.page-menu');
+  menu.selectedIndex = [...document.querySelectorAll('[data-tab]')].findIndex(btn => btn.dataset.tab === tab);
   try { localStorage.setItem('coconut_active_tab', tab); } catch (e) { }
   el('entryTab').hidden = tab !== 'entry';
   el('dashboardTab').hidden = tab !== 'dashboard';
