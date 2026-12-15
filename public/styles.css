@@ -1728,6 +1728,23 @@ th {
   font-size: 11px;
 }
 
+.farmer-table :is(th, td) {
+  padding: 6px;
+  line-height: 1.35;
+  text-align: center;
+}
+
+.farmer-table td { font-size: 14px; }
+.farmer-table :is(th, td):is(:nth-child(3), :nth-child(4)) { text-align: left; }
+.farmer-table .text-muted { font-size: 13px; }
+.farmer-table .btn-icon { padding: 4px; margin: 0; }
+
+.farmer-table td:nth-child(4) div {
+  min-width: 195px;
+  max-width: none !important;
+  overflow-wrap: anywhere;
+}
+
 .actions-cell {
   white-space: nowrap;
 }
