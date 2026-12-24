@@ -96,10 +96,6 @@ const chalState = {
   macroData: null,
   filterProvince: 'all',
   forecastViewMode: 'matrix',
-  forecastYear: 2570,
-  cycleStartDate: DEFAULT_CYCLE_START,
-  cycleInterval: 21,
-  cycleAvgFruits: 12,
   board2dData: null,
   board2dFilterStatus: 'all',
   board2dFilterProv: 'all',
@@ -123,7 +119,7 @@ export function initChallenge(user) {
   bindChalEvents();
   initPlotMap(); // pre-warm the Form 1 plot map (vendored Leaflet)
   try {
-    const savedChalTab = localStorage.getItem('coconut_chal_active_tab');
+    const savedChalTab = location.hash === '#forecast' ? 'forecast' : localStorage.getItem('coconut_chal_active_tab');
     if (savedChalTab) showChalTab(savedChalTab);
   } catch (e) {}
   loadAllChalData();
@@ -171,12 +167,10 @@ function bindChalEvents() {
     if (col) col.style.display = col.style.display === 'none' ? 'block' : 'none';
   });
   cel('chalBtnApplyBaseline2569')?.addEventListener('click', () => window.chalApplyBaseline2569ToTimeline());
-  cel('chalCycleStartDate')?.addEventListener('change', (e) => {
-    chalState.cycleStartDate = e.target.value;
+  cel('chalCycleStartDate')?.addEventListener('change', () => {
     if (chalState.forecastData) renderMatrixGrid(chalState.forecastData);
   });
-  cel('chalCycleInterval')?.addEventListener('input', (e) => {
-    chalState.cycleInterval = Number(e.target.value) || 21;
+  cel('chalCycleInterval')?.addEventListener('change', () => {
     if (chalState.forecastData) renderMatrixGrid(chalState.forecastData);
   });
   cel('btnChalForecastGoBoard')?.addEventListener('click', () => showChalTab('board2d'));
@@ -974,8 +968,8 @@ function updateSaveStatus(state, message) {
     statusBadge.style.color = '#15803d';
     if (pulseDot) pulseDot.classList.remove('dirty');
     const timeStr = new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    textEl.innerHTML = `บันทึกข้อมูลลงฐานข้อมูลแล้ว (${message || `เมื่อ ${timeStr} น.`})`;
-    const bottomMsg = `✅ บันทึกเข้าระบบเรียบร้อยแล้ว (${timeStr} น.) — ข้อมูลปลอดภัยในฐานข้อมูลหลัก`;
+    textEl.textContent = message || 'บันทึกแล้ว';
+    const bottomMsg = `${message || "บันทึกแล้ว"} (${timeStr} น.)`;
     if (bottomStatus) bottomStatus.textContent = bottomMsg;
     if (timelineBottomStatus) timelineBottomStatus.textContent = bottomMsg;
 
@@ -1000,7 +994,7 @@ function updateSaveStatus(state, message) {
   } else if (state === 'dirty') {
     statusBadge.style.color = '#b45309';
     if (pulseDot) pulseDot.classList.add('dirty');
-    textEl.innerHTML = 'มีข้อมูลแก้ไขใหม่ (ยังไม่ได้บันทึก — กดปุ่มบันทึกด้านขวา)';
+    textEl.innerHTML = 'มีการแก้ไข รอบันทึก';
     const dirtyMsg = '⚠️ มีการแก้ไขตัวเลข กรุณากดปุ่มบันทึกเพื่อนำข้อมูลเข้าระบบ';
     if (bottomStatus) bottomStatus.textContent = dirtyMsg;
     if (timelineBottomStatus) timelineBottomStatus.textContent = dirtyMsg;
@@ -1025,9 +1019,9 @@ function updateSaveStatus(state, message) {
     }
   } else if (state === 'saving') {
     statusBadge.style.color = '#0284c7';
-    textEl.innerHTML = '⏳ กำลังบันทึกข้อมูลลงตู้เอกสารหลัก (Database)...';
-    if (bottomStatus) bottomStatus.textContent = '⏳ กำลังส่งข้อมูลไปยัง Cloudflare D1...';
-    if (timelineBottomStatus) timelineBottomStatus.textContent = '⏳ กำลังส่งข้อมูลไปยัง Cloudflare D1...';
+    textEl.innerHTML = 'กำลังบันทึก…';
+    if (bottomStatus) bottomStatus.textContent = 'กำลังบันทึก…';
+    if (timelineBottomStatus) timelineBottomStatus.textContent = 'กำลังบันทึก…';
 
     if (btnTop) {
       btnTop.style.background = '#0284c7';
@@ -1086,146 +1080,152 @@ function showToastNotification(title, message, type = 'success') {
   }, 4500);
 }
 
-function triggerDebouncedAutoSave() {
-  if (autoSaveTimer) clearTimeout(autoSaveTimer);
-  autoSaveTimer = setTimeout(() => {
-    saveForecastMatrixSilent();
-  }, 3000);
+// Slot 0 is Dec 2569. Slots 1–12 are calendar months of 2570.
+// Only explicit calendar months and years cross the API boundary.
+const forecastSlots = Array.from({ length: 13 }, (_, slot) => slot);
+const slotLabel = slot => slot === 0 ? 'ธ.ค. 69' : `${MONTH_NAMES[slot - 1]} 70`;
+const slotYear = slot => slot === 0 ? 2569 : 2570;
+const slotOfDate = item => item.year === 2026 && item.month === 12 ? 0 : item.year === 2027 ? item.month : null;
+let forecastLoad = 0;
+let forecastEditor = null;
+let writes = Promise.resolve();
+
+function readForecastCells(matrix) {
+  const cells = new Map();
+  for (const slot of forecastSlots) {
+    for (let b = 1; b <= 20; b++) {
+      const count = Number(matrix[`${b}_${slot}`]);
+      if (count > 0) cells.set(`${slotYear(slot)}_${b}`, {
+        harvest_year: slotYear(slot), harvest_month: slot || 12, bunch_no: b, fruit_count: count,
+      });
+    }
+  }
+  return cells;
 }
 
-async function saveForecastMatrixSilent() {
-  const plotId = cel('chalForecastPlotSelect')?.value || cel('chalPlotSelect')?.value || chalState.selectedPlotId;
-  if (!plotId) return;
+function markForecastEdited(auto = true) {
+  clearTimeout(autoSaveTimer);
+  const editor = forecastEditor;
+  editor.revision++;
+  updateSaveStatus('dirty');
+  if (auto && !editor.preview) autoSaveTimer = setTimeout(() => saveEditor(editor, false), 3000);
+}
 
-  const entries = [];
-  const bunchMap = new Map();
-  const harvestYear = Number(chalState.forecastYear || 2570);
-  const isYear2569 = (harvestYear === 2569);
-
-  document.querySelectorAll('#chalMatrixTableWrap .matrix-input').forEach((inp) => {
-    if (inp.disabled) return;
-    const bunch_no = Number(inp.dataset.bunch);
-    const harvest_month = Number(inp.dataset.month);
-    const fruit_count = Number(inp.value) || 0;
-    if (isYear2569 && (harvest_month < 11 || harvest_month > 12)) return;
-    if (fruit_count > 0) {
-      bunchMap.set(bunch_no, { bunch_no, harvest_month, fruit_count });
+function saveEditor(editor, manual) {
+  if (!editor?.canEdit) return writes;
+  clearTimeout(autoSaveTimer);
+  const revision = editor.revision;
+  const next = readForecastCells(editor.data.matrixMap);
+  const current = () => editor === forecastEditor && revision === editor.revision;
+  writes = writes.then(async () => {
+    const changes = [];
+    for (const [key, cell] of next) {
+      const prev = editor.saved.get(key);
+      if (prev?.harvest_month !== cell.harvest_month || prev?.fruit_count !== cell.fruit_count) changes.push(cell);
     }
+    for (const [key, cell] of editor.saved) {
+      if (!next.has(key)) changes.push({ ...cell, fruit_count: 0 });
+    }
+    if (changes.length) {
+      if (current()) updateSaveStatus('saving');
+      const result = await chalApi('/api/challenge/forecast', {
+        method: 'POST',
+        body: JSON.stringify({ ...editor.target, period: 'dec69-70', changes }),
+      });
+      if (result.period !== 'dec69-70') throw new Error('กรุณาโหลดหน้าจอใหม่');
+      editor.saved = next;
+      if (current()) editor.preview = null;
+    }
+    if (!current()) return;
+    updateSaveStatus('saved', manual ? 'บันทึกแล้ว' : 'บันทึกอัตโนมัติแล้ว');
+    if (manual) showToastNotification('บันทึกเรียบร้อย', cel('chalActionBarTreeTitle').textContent, 'success');
+    if (!changes.length) return;
+    const refreshed = await chalApi(editor.url);
+    if (!current()) return;
+    editor.data.plotSummary = refreshed.plotSummary;
+    editor.data.pointsSummary = refreshed.pointsSummary;
+    renderPointTabs(refreshed);
+    renderTreeTabs(refreshed);
+    renderForecastKPIs(refreshed);
+  }).catch(err => {
+    if (current()) updateSaveStatus('dirty');
+    showToastNotification('ตรวจสอบการบันทึก', `${editor.target.point_label} ต้นที่ ${editor.target.tree_no} ${err.message}`, 'error');
   });
+  return writes;
+}
 
-  if (bunchMap.size === 0) return;
+function onSaveForecastMatrix() {
+  return saveEditor(forecastEditor, true);
+}
+window.chalSaveForecastMatrix = onSaveForecastMatrix;
+window.chalClearForecastMatrix = onClearForecastMatrix;
 
-  for (const item of bunchMap.values()) {
-    entries.push(item);
-  }
-
-  const currentTree = SAMPLE_TREES.find((t) => t.pos === chalState.selectedTreePos) || SAMPLE_TREES[0];
-  const pointLabel = chalState.selectedPointLabel || 'จุดที่ 1';
-
-  try {
-    updateSaveStatus('saving');
-    await chalApi('/api/challenge/forecast', {
-      method: 'POST',
-      body: JSON.stringify({
-        plot_id: Number(plotId),
-        tree_no: currentTree.no,
-        tree_position: currentTree.pos,
-        point_label: pointLabel,
-        harvest_year: harvestYear,
-        entries,
-      }),
-    });
-    updateSaveStatus('saved', 'บันทึกอัตโนมัติแล้ว');
-    // Refresh point & tree tabs in background
-    const pointParam = encodeURIComponent(pointLabel);
-    const refreshed = await chalApi(`/api/challenge/forecast?plot_id=${plotId}&point_label=${pointParam}&pos=${chalState.selectedTreePos}&year=${harvestYear}`);
-    if (refreshed?.pointsSummary) {
-      chalState.forecastData = refreshed;
-      renderPointTabs(refreshed);
-      renderTreeTabs(refreshed);
-    }
-  } catch (err) {
-    console.warn('Auto-save skipped:', err.message);
-    updateSaveStatus('dirty');
-  }
+function onClearForecastMatrix() {
+  if (!forecastEditor?.canEdit || !confirm('ล้างข้อมูลของต้นนี้ตั้งแต่ ธ.ค. 69 ถึง ธ.ค. 70 แล้วบันทึกหรือไม่?')) return;
+  forecastEditor.preview = null;
+  forecastEditor.data.matrixMap = {};
+  renderMatrixGrid(forecastEditor.data);
+  markForecastEdited(false);
+  onSaveForecastMatrix();
 }
 
 async function loadForecastMatrix() {
-  const plotSelect = cel('chalForecastPlotSelect');
-  let plotId = plotSelect?.value || chalState.selectedPlotId;
-  if (!plotId && chalState.plots && chalState.plots.length > 0) {
-    plotId = chalState.plots[0].id;
-    chalState.selectedPlotId = plotId;
-    if (plotSelect) plotSelect.value = plotId;
-  }
-  if (!plotId) {
-    const container = cel('chalMatrixTableWrap');
-    if (container && (!chalState.plots || chalState.plots.length === 0)) {
-      container.innerHTML = '<p class="text-center py-4 text-muted">กำลังโหลดข้อมูลแปลง...</p>';
+  const plotId = Number(cel('chalForecastPlotSelect')?.value || chalState.selectedPlotId);
+  const plot = chalState.plots.find(p => Number(p.id) === plotId);
+  if (!plot) return;
+  const seq = ++forecastLoad;
+  const point = chalState.selectedPointLabel || 'จุดที่ 1';
+  const tree = SAMPLE_TREES.find(t => t.pos === chalState.selectedTreePos) || SAMPLE_TREES[0];
+  const params = new URLSearchParams({ plot_id: plotId, point_label: point, pos: tree.pos, period: 'dec69-70' });
+  if (chalState.selectedDistrict) params.set('district', chalState.selectedDistrict);
+  const url = `/api/challenge/forecast?${params}`;
+  if (forecastEditor && chalState.saveState === 'dirty') {
+    if (forecastEditor.preview && !confirm('ต้องการบันทึกรอบตัดที่ระบบเติมก่อนเปลี่ยนต้นหรือไม่? กดยกเลิกเพื่อทิ้งเฉพาะค่าที่ระบบเติม')) {
+      for (const key of forecastEditor.preview) delete forecastEditor.data.matrixMap[key];
     }
-    return;
+    saveEditor(forecastEditor, false);
   }
-
-  renderPointTabs(chalState.forecastData);
-  renderTreeTabs(chalState.forecastData);
-
+  forecastEditor = null;
+  chalState.forecastData = null;
+  cel('chalMatrixTableWrap').textContent = 'กำลังโหลดข้อมูลต้นนี้…';
+  cel('chalTimelineSchedule').textContent = '';
+  cel('chalActionBarTreeTitle').textContent = `${point} · ${tree.label}`;
+  cel('chalSaveStatusText').textContent = 'กำลังโหลด…';
   try {
-    const yearSelect = cel('chalForecastYearSelect');
-    if (yearSelect && chalState.forecastYear) {
-      yearSelect.value = String(chalState.forecastYear);
-    }
-    const noticeEl = cel('chalYear2569Notice');
-    if (noticeEl) {
-      noticeEl.style.display = chalState.forecastYear === 2569 ? 'block' : 'none';
-    }
-
-    const pointParam = encodeURIComponent(chalState.selectedPointLabel || 'จุดที่ 1');
-    let url = `/api/challenge/forecast?plot_id=${plotId}&point_label=${pointParam}&pos=${chalState.selectedTreePos}&year=${chalState.forecastYear || 2570}`;
-    if (chalState.selectedDistrict) {
-      url += `&district=${encodeURIComponent(chalState.selectedDistrict)}`;
-    }
+    await writes;
+    if (seq !== forecastLoad) return;
     const data = await chalApi(url);
-    if (data && data.matrixMap) {
-      Object.keys(data.matrixMap).forEach((k) => {
-        const entry = data.matrixMap[k];
-        if (!k.includes('_') && entry && typeof entry === 'object' && entry.month && entry.fruitCount !== undefined) {
-          data.matrixMap[`${k}_${entry.month}`] = entry.fruitCount;
-        }
-      });
-    }
+    if (seq !== forecastLoad) return;
+    if (!data.december || !data.matrixMap) throw new Error('ยังโหลดข้อมูลข้ามปีไม่ได้ กรุณาลองใหม่');
+    for (const [bunch, count] of Object.entries(data.december)) data.matrixMap[`${bunch}_0`] = count;
+    forecastEditor = {
+      url, data, revision: 0, saved: readForecastCells(data.matrixMap), canEdit: canUserEditPlot(chalState.user, plot),
+      target: { plot_id: plotId, tree_no: tree.no, tree_position: tree.pos, point_label: point },
+    };
     chalState.forecastData = data;
     renderPointTabs(data);
     renderTreeTabs(data);
-    renderMatrixGrid(data);
     renderForecastKPIs(data);
-
-    // Update Action Bar Tree Title and Year
-    const currentTree = SAMPLE_TREES.find((t) => t.pos === chalState.selectedTreePos) || SAMPLE_TREES[0];
-    const pointLabel = chalState.selectedPointLabel || 'จุดที่ 1';
-    const titleEl = cel('chalActionBarTreeTitle');
-    if (titleEl) {
-      titleEl.textContent = `${pointLabel} — ${currentTree.label} (${currentTree.pos})`;
+    updateSaveStatus('saved', 'พร้อมกรอก');
+    renderMatrixGrid(data);
+    if (location.hash === '#forecast' && !forecastScrolled) {
+      forecastScrolled = true;
+      const header = document.querySelector('.shell-header');
+      const fixed = ['sticky','fixed'].includes(getComputedStyle(header).position);
+      const view = document.querySelector('.forecast-view-switcher');
+      view.style.scrollMarginTop = (fixed ? header.offsetHeight + 14 : 12) + 'px';
+      view.scrollIntoView({ block: 'start' });
     }
-    const yearBadgeEl = cel('chalActionBarYearBadge');
-    if (yearBadgeEl) {
-      yearBadgeEl.textContent = `ปี ${chalState.forecastYear || 2570}`;
-    }
-
-    const tTotal = data?.treeTotal || 0;
-    const bTotalEl = cel('chalBottomGrandTotal');
-    if (bTotalEl) bTotalEl.textContent = `${tTotal.toLocaleString()} ผล`;
-    const tTimelineTotalEl = cel('chalTimelineBottomGrandTotal');
-    if (tTimelineTotalEl) tTimelineTotalEl.textContent = `${tTotal.toLocaleString()} ผล`;
-
-    updateSaveStatus('saved');
   } catch (err) {
-    console.error('Failed to load forecast matrix:', err);
-    const container = cel('chalMatrixTableWrap');
-    if (container) {
-      container.innerHTML = `<p class="text-center py-4 text-danger">โหลดข้อมูลไม่สำเร็จ: ${escapeHtml(err.message)}</p>`;
-    }
+    if (seq !== forecastLoad) return;
+    forecastEditor = null;
+    cel('chalSaveStatusText').textContent = 'โหลดข้อมูลไม่สำเร็จ';
+    cel('chalMatrixTableWrap').textContent = err.message;
+    cel('chalTimelineSchedule').textContent = err.message;
+    console.error(err);
   }
 }
+let forecastScrolled = false;
 
 function renderPointTabs(data) {
   const container = cel('chalPointTabs');
@@ -1257,25 +1257,6 @@ function renderPointTabs(data) {
   }
 }
 
-
-window.chalOnForecastYearChange = (year) => {
-  chalState.forecastYear = Number(year) || 2570;
-  const noticeEl = cel('chalYear2569Notice');
-  if (noticeEl) {
-    noticeEl.style.display = chalState.forecastYear === 2569 ? 'block' : 'none';
-  }
-  const dateInput = cel('chalCycleStartDate');
-  if (dateInput) {
-    if (chalState.forecastYear === 2569) {
-      dateInput.value = '2026-11-01';
-      chalState.cycleStartDate = '2026-11-01';
-    } else {
-      dateInput.value = '2027-01-01';
-      chalState.cycleStartDate = '2027-01-01';
-    }
-  }
-  loadForecastMatrix();
-};
 
 window.chalSelectPoint = (pointLabel) => {
   chalState.selectedPointLabel = pointLabel;
@@ -1313,886 +1294,248 @@ window.chalSelectTree = (pos) => {
   loadForecastMatrix();
 };
 
-function get21DaySchedule(startDateStr, interval = 21, bunchCount = 20) {
-  const [y, m, d] = (startDateStr || DEFAULT_CYCLE_START).split('-').map(Number);
-  const schedule = [];
-  let curr = new Date(y, (m || 1) - 1, d || 1);
-
-  const monthCounts = new Array(13).fill(0);
-  const tempItems = [];
-
-  for (let b = 1; b <= bunchCount; b++) {
-    const itemYear = curr.getFullYear();
-    const itemMonth = curr.getMonth() + 1; // 1 to 12
-    const itemDay = curr.getDate();
-    const dateStr = `${itemYear}-${String(itemMonth).padStart(2, '0')}-${String(itemDay).padStart(2, '0')}`;
-    const thaiDate = `${itemDay} ${MONTH_NAMES[(itemMonth - 1) % 12]} ${itemYear + 543}`;
-
-    const mappedMonth = itemMonth > 12 ? ((itemMonth - 1) % 12) + 1 : itemMonth;
-    monthCounts[mappedMonth]++;
-
-    tempItems.push({
-      bunch_no: b,
-      date: new Date(curr),
-      dateStr,
-      thaiDate,
-      day: itemDay,
-      month: mappedMonth,
-      calendarMonth: itemMonth,
-      year: itemYear,
-      occurrenceInMonth: monthCounts[mappedMonth],
-    });
-
-    curr.setDate(curr.getDate() + interval);
-  }
-
-  return tempItems.map((item) => ({
-    ...item,
-    isDoubleMonth: monthCounts[item.month] >= 2,
-    monthTotalBunches: monthCounts[item.month],
-  }));
+function get21DaySchedule() {
+  const start = cel('chalCycleStartDate').value || DEFAULT_CYCLE_START;
+  const interval = Number(cel('chalCycleInterval').value) || 21;
+  const [year, month, day] = start.split('-').map(Number);
+  const date = new Date(year, month - 1, day);
+  return Array.from({length: 20}, (_, i) => {
+    const item = {
+      bunch: i + 1, month: date.getMonth() + 1, year: date.getFullYear(),
+      thaiDate: `${date.getDate()} ${MONTH_NAMES[date.getMonth()]} ${date.getFullYear() + BE_OFFSET}`,
+    };
+    date.setDate(date.getDate() + interval);
+    return { ...item, slot: slotOfDate(item) };
+  });
 }
 
-function getMatrixMonthBunchMapping(matrixMap = {}) {
-  // Check actual recorded month for each bunch in matrixMap
-  const recordedMonth = {};
-  for (let b = 1; b <= 20; b++) {
-    for (let m = 1; m <= 12; m++) {
-      if (matrixMap[`${b}_${m}`] !== undefined && matrixMap[`${b}_${m}`] !== '') {
-        recordedMonth[b] = m;
-        break;
-      }
-    }
-  }
-
-  // Standard sequential mapping across the 12 calendar months of the survey year
-  const isYear2569 = (chalState.forecastYear === 2569);
-  const defaultMapping = isYear2569 ? {
-    1: [],
-    2: [],
-    3: [],
-    4: [],
-    5: [],
-    6: [],
-    7: [],
-    8: [],
-    9: [],
-    10: [],
-    11: [16, 17],
-    12: [18, 19, 20],
-  } : {
-    1: [1, 2],
-    2: [3],
-    3: [4, 5],
-    4: [6],
-    5: [7],
-    6: [8, 9],
-    7: [10],
-    8: [11, 12],
-    9: [13],
-    10: [14, 15],
-    11: [16, 17],
-    12: [18, 19, 20],
-  };
-
-  const monthBunches = {};
-  for (let m = 1; m <= 12; m++) monthBunches[m] = [];
-
-  const bunchScheduledMonth = {};
-  for (let b = 1; b <= 20; b++) {
-    let m = recordedMonth[b];
-    if (!m) {
-      for (let dm = 1; dm <= 12; dm++) {
-        if (defaultMapping[dm].includes(b)) {
-          m = dm;
-          break;
-        }
-      }
-    }
-    m = m || 12;
-    bunchScheduledMonth[b] = m;
-    monthBunches[m].push(b);
-  }
-
-  const monthBunchCount = new Array(13).fill(0);
-  for (let m = 1; m <= 12; m++) {
-    monthBunchCount[m] = monthBunches[m].length;
-  }
-
-  return { monthBunches, bunchScheduledMonth, monthBunchCount };
+function bunchSlots(matrix, bunch) {
+  return forecastSlots.filter(slot => Number(matrix[`${bunch}_${slot}`]) > 0);
 }
 
-window.chalFocusBunchCell = (bunch, month) => {
-  if (!bunch && month) {
-    const first = document.querySelector(`.matrix-input.has-val[data-month="${month}"]`)
-      || document.querySelector(`.matrix-cell.cycle-spotlight[data-month="${month}"] .matrix-input`)
-      || document.querySelector(`.matrix-input[data-month="${month}"]`);
-    if (first) { first.focus(); first.select(); }
-    return;
-  }
-  let targetMonth = month;
-  if (!targetMonth || targetMonth <= 0) {
-    const matrixMap = chalState.forecastData?.matrixMap || {};
-    for (let m = 1; m <= 12; m++) {
-      if (matrixMap[`${bunch}_${m}`]) { targetMonth = m; break; }
-    }
-  }
-  if (!targetMonth) {
-    const startDateStr = cel('chalCycleStartDate')?.value || DEFAULT_CYCLE_START;
-    const interval = Number(cel('chalCycleInterval')?.value) || 21;
-    const schedule = get21DaySchedule(startDateStr, interval, 20);
-    targetMonth = schedule[bunch - 1]?.month || 1;
-  }
-  const inp = document.querySelector(`.matrix-input[data-bunch="${bunch}"][data-month="${targetMonth}"]`);
-  if (inp) {
-    inp.focus();
-    inp.select();
-  }
-};
+function forecastInput(bunch, slot, count, timeline = false) {
+  const label = `ทะลาย ${bunch} · ${slotLabel(slot)} · จำนวนผล`;
+  return `<input type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off"
+    class="matrix-input ${timeline ? 'timeline-fruit-input' : ''} ${count ? 'has-val' : ''}"
+    data-bunch="${bunch}" data-month="${slot || 12}" data-year="${slotYear(slot)}" data-slot="${slot}"
+    title="${label}" aria-label="${label}" value="${Number(count) || ''}" placeholder="-"
+    ${forecastEditor.canEdit ? 'onfocus="this.select()" oninput="window.chalOnMatrixInput(this)"' : 'disabled readonly'} />`;
+}
 
 function renderMatrixGrid(data) {
+  if (!forecastEditor) return;
   const container = cel('chalMatrixTableWrap');
-  if (!container) return;
-
-  const currentPlot = (chalState.plots || []).find((p) => p.id === chalState.selectedPlotId);
-  const canEditPlot = canUserEditPlot(chalState.user, currentPlot);
-
-  const matrixMap = data.matrixMap || {};
-  const monthlyTotals = data.monthlyTotals || new Array(12).fill(0);
-
-  const startDateStr = cel('chalCycleStartDate')?.value || chalState.cycleStartDate || DEFAULT_CYCLE_START;
-  const interval = Number(cel('chalCycleInterval')?.value) || chalState.cycleInterval || 21;
-  const schedule = get21DaySchedule(startDateStr, interval, 20);
-
-  const { bunchScheduledMonth, monthBunchCount } = getMatrixMonthBunchMapping(matrixMap);
-
-  // Table header: 20 bunches (no redundant rightmost column!)
-  let headerHtml = '<tr><th class="matrix-sticky-col matrix-th-month">เดือนเก็บเกี่ยว</th>';
-  for (let b = 1; b <= 20; b++) {
-    const s = schedule[b - 1];
-    headerHtml += `<th class="matrix-th-bunch" data-bunch="${b}" title="ทะลายที่ ${b} (รอบตัดคาดการณ์: ${s ? s.thaiDate : ''})"><span class="th-bunch-sub">ทะลาย</span><span class="th-bunch-num">${b}</span></th>`;
-  }
-  headerHtml += '</tr>';
-
-  // 12 rows for months
-  const isYear2569 = (chalState.forecastYear === 2569);
-  let rowsHtml = '';
-  for (let m = 1; m <= 12; m++) {
-    const isMonthDisabled = isYear2569 && (m < 11);
-    const hasDouble = monthBunchCount[m] >= 2;
-    let badgeHtml = '';
-    if (isYear2569) {
-      if (isMonthDisabled) {
-        badgeHtml = '<span class="badge-disabled-month" style="font-size:9px; background:#e2e8f0; color:#64748b; padding:1px 4px; border-radius:3px; font-weight:600;">ปิดกรอก</span>';
-      } else if (m === 11) {
-        badgeHtml = '<span class="badge-double-month" style="background:#dbeafe; color:#1e40af; font-size:8.5px; padding:1px 4px; border-radius:3px; font-weight:700;">เปิดบันทึก</span>';
-      } else {
-        badgeHtml = '<span class="badge-double-month" style="background:#dcfce7; color:#065f46; font-size:8.5px; padding:1px 4px; border-radius:3px; font-weight:700;">ทะลาย 18-20 ⭐</span>';
-      }
-    } else {
-      badgeHtml = hasDouble ? `<span class="badge-double-month" title="มี 2 ทะลายในรอบ 21 วัน">2 ทะลาย</span>` : '';
-    }
-
-    let rowSum = 0;
-    let bunchCells = '';
-
-    for (let b = 1; b <= 20; b++) {
-      const key = `${b}_${m}`;
-      const val = matrixMap[key] !== undefined && matrixMap[key] !== null ? matrixMap[key] : '';
-      if (val !== '' && !isMonthDisabled) rowSum += Number(val);
-      const isSpotlight = isYear2569
-        ? (m === 11 ? (b === 16 || b === 17 || b === 18) : (b >= 18 && b <= 20))
-        : (bunchScheduledMonth[b] === m);
-
-      if (isMonthDisabled) {
-        bunchCells += `
-          <td class="matrix-cell cell-disabled-2569" data-bunch="${b}" data-month="${m}" style="background:#f1f5f9 !important; cursor:not-allowed;" title="ปี 2569: ไม่เปิดให้กรอกเดือน ม.ค. - ต.ค. (เริ่มเก็บ พ.ย. - ธ.ค.)">
-            <input 
-              type="text" 
-              class="matrix-input matrix-input-disabled" 
-              data-bunch="${b}" 
-              data-month="${m}" 
-              value="" 
-              placeholder="—"
-              disabled
-              readonly
-              tabindex="-1"
-              style="background:#e2e8f0 !important; border-color:#cbd5e1 !important; color:#94a3b8 !important; cursor:not-allowed !important; pointer-events:none !important; opacity:0.6 !important;"
-            />
-          </td>
-        `;
-      } else {
-        bunchCells += `
-          <td class="matrix-cell ${isSpotlight ? 'cycle-spotlight' : ''}" data-bunch="${b}" data-month="${m}" title="${isSpotlight ? `รอบเก็บเกี่ยว: ทะลาย ${b} ตกเดือน ${MONTH_NAMES[m - 1]}` : ''}">
-            <input 
-              type="text" 
-              inputmode="numeric"
-              pattern="[0-9]*"
-              class="matrix-input ${val ? 'has-val' : ''} ${!canEditPlot ? 'matrix-input-readonly' : ''}" 
-              data-bunch="${b}" 
-              data-month="${m}" 
-              value="${val}" 
-              placeholder="${isSpotlight ? '•' : '-'}"
-              autocomplete="off"
-              ${!canEditPlot ? 'disabled readonly tabindex="-1" style="cursor:not-allowed !important; background:#f8fafc;"' : 'onfocus="this.select()" oninput="window.chalOnMatrixInput(this)"'}
-              title="${!canEditPlot ? 'โหมดดูอย่างเดียว (แปลงนี้อยู่นอกพื้นที่รับผิดชอบ)' : (isSpotlight ? `รอบเก็บเกี่ยว: ทะลาย ${b} ตกเดือน ${MONTH_NAMES[m - 1]}` : '')}"
-            />
-          </td>
-        `;
-      }
-    }
-
-    const rowCells = `
-      <td class="matrix-sticky-col matrix-month-label ${isMonthDisabled ? 'month-disabled-label' : ''}" data-month="${m}" style="${isMonthDisabled ? 'background:#f1f5f9; color:#94a3b8;' : ''}">
-        <div class="month-title-group">
-          <strong style="${isMonthDisabled ? 'color:#94a3b8;' : ''}">${MONTH_NAMES[m - 1]}</strong>
-          ${badgeHtml}
-        </div>
-      </td>
-      ${bunchCells}
-    `;
-    rowsHtml += `<tr class="matrix-row-month ${isMonthDisabled ? 'month-row-disabled' : ''}" data-month="${m}" style="${isMonthDisabled ? 'background:#f8fafc;' : ''}">${rowCells}</tr>`;
-  }
-
-  // Pre-calculate bunch sums
-  let grandTotal = 0;
-  const bunchSums = new Array(21).fill(0);
-  for (let b = 1; b <= 20; b++) {
-    let bSum = 0;
-    for (let m = 1; m <= 12; m++) {
-      const key = `${b}_${m}`;
-      if (matrixMap[key]) bSum += Number(matrixMap[key]);
-    }
-    bunchSums[b] = bSum;
-    grandTotal += bSum;
-  }
-
-  // Summary row at bottom: "จำนวนผลที่เก็บเกี่ยว"
-  let footerCells = `
-    <td class="matrix-sticky-col font-bold text-success matrix-footer-label">
-      <span>รวม</span> <span id="chalMatrixGrandTotal" class="matrix-grand-total">(${grandTotal.toLocaleString()} ผล)</span>
-    </td>
-  `;
-  for (let b = 1; b <= 20; b++) {
-    const bSum = bunchSums[b];
-    footerCells += `<td class="matrix-bunch-sum font-bold" data-bunch="${b}" id="bSum_${b}">${bSum > 0 ? bSum : '-'}</td>`;
-  }
-
-  container.innerHTML = `
-    <table class="matrix-table">
-      <thead>${headerHtml}</thead>
-      <tbody>${rowsHtml}</tbody>
-      <tfoot>
-        <tr class="matrix-footer-row">${footerCells}</tr>
-      </tfoot>
-    </table>
-    <div class="month-chart" id="chalMonthChart"></div>
-  `;
-  refreshMonthChart(matrixMap);
-
-  // Interactive hover: month row <-> month bar <-> bunch headers
-  const setHl = (m, on) => {
-    if (!m) return;
-    container.querySelector(`.matrix-row-month[data-month="${m}"]`)?.classList.toggle('highlight-month-row', on);
-    container.querySelector(`.month-bar[data-month="${m}"]`)?.classList.toggle('highlight-month', on);
-    container.querySelectorAll(`.matrix-input.has-val[data-month="${m}"]`).forEach((inp) => {
-      container.querySelector(`.matrix-th-bunch[data-bunch="${inp.dataset.bunch}"]`)?.classList.toggle('highlight-bunch-th', on);
-    });
-  };
-  let hlMonth = null;
-  container.onmouseover = (e) => {
-    const el = e.target.closest('.matrix-row-month, .month-bar');
-    const m = el ? el.dataset.month : null;
-    if (m === hlMonth) return;
-    setHl(hlMonth, false);
-    hlMonth = m;
-    setHl(m, true);
-  };
-  container.onmouseleave = () => {
-    setHl(hlMonth, false);
-    hlMonth = null;
-  };
-
-  // Render timeline schedule
-  renderTimelineSchedule(data, schedule);
-
-  // Update Save / Action Buttons based on plot permissions
-  ['chalBtnSaveTop', 'chalBtnSaveBottom', 'chalBtnSaveTimelineBottom', 'chalBtnAutoProject', 'chalBtnApplyBaseline2569'].forEach((btnId) => {
-    const btn = cel(btnId);
-    if (btn) {
-      btn.disabled = !canEditPlot;
-      btn.style.opacity = canEditPlot ? '1' : '0.55';
-      btn.style.cursor = canEditPlot ? 'pointer' : 'not-allowed';
-    }
-  });
-
-  if (!canEditPlot && currentPlot) {
-    const statusText = cel('chalSaveStatusText');
-    if (statusText) {
-      statusText.innerHTML = `<span style="color:#b45309;">🔒 โหมดดูอย่างเดียว (แปลงนี้อยู่นอกเขตรับผิดชอบ — ท่านมีสิทธิ์บันทึกเฉพาะ ${escapeHtml(chalState.user?.district_name || chalState.user?.province_label)})</span>`;
-    }
-  }
-}
-
-// 12 month bars: height = month total, chips = bunches that fall in that month. Rebuilt on every input.
-function refreshMonthChart(matrixMap) {
-  const el = cel('chalMonthChart');
-  if (!el) return;
-  const months = [];
-  for (let m = 1; m <= 12; m++) {
-    const bunches = [];
-    let sum = 0;
-    for (let b = 1; b <= 20; b++) {
-      const v = Number(matrixMap[`${b}_${m}`]) || 0;
-      if (v > 0) { bunches.push(b); sum += v; }
-    }
-    months.push({ m, bunches, sum });
-  }
-  const max = Math.max(...months.map((x) => x.sum), 1);
-  el.innerHTML = months.map(({ m, bunches, sum }) => `
-    <div class="month-bar ${sum > 0 ? 'has-val' : ''}" data-month="${m}" onclick="window.chalFocusBunchCell(${bunches[0] || 0}, ${m})"
-         title="${MONTH_NAMES[m - 1]}: ${sum} ผล${bunches.length ? ' (ทะลาย ' + bunches.join(', ') + ')' : ''} — คลิกเพื่อแก้ไข">
-      <span class="month-bar-val">${sum > 0 ? sum.toLocaleString() : '-'}</span>
-      <div class="month-bar-track"><div class="month-bar-fill" style="height:${sum > 0 ? Math.max(4, Math.round((sum / max) * 100)) : 0}%"></div></div>
-      <strong class="month-bar-name">${MONTH_NAMES[m - 1]}</strong>
-      <span class="month-bar-chips">${bunches.length ? bunches.map((b) => `ท.${b}`).join(' ') : '&nbsp;'}</span>
-    </div>`).join('');
-}
-
-function renderTimelineSchedule(data, schedule) {
-  const container = cel('chalTimelineSchedule');
-  if (!container) return;
-
-  const matrixMap = data?.matrixMap || {};
-  if (!schedule) {
-    const startDateStr = cel('chalCycleStartDate')?.value || chalState.cycleStartDate || DEFAULT_CYCLE_START;
-    const interval = Number(cel('chalCycleInterval')?.value) || chalState.cycleInterval || 21;
-    schedule = get21DaySchedule(startDateStr, interval, 20);
-  }
-
-  // ปีเริ่มต้นรอบ (พ.ศ.) ใช้กำหนด badge "ในรอบปี" / "ข้ามปี" ให้ตรงกับปีที่ตั้งไว้เสมอ
-  const startYearBE = (schedule[0]?.year ?? new Date().getFullYear()) + BE_OFFSET;
-
-  // Pre-calculate grand total for percentage calculations
-  let grandTotal = 0;
-  const bunchData = schedule.map((item) => {
-    let val = matrixMap[`${item.bunch_no}_${item.month}`];
-    let actualMonth = item.month;
-    if (val === undefined || val === '') {
-      for (let m = 1; m <= 12; m++) {
-        if (matrixMap[`${item.bunch_no}_${m}`] !== undefined && matrixMap[`${item.bunch_no}_${m}`] !== '') {
-          val = matrixMap[`${item.bunch_no}_${m}`];
-          actualMonth = m;
-          break;
-        }
-      }
-    }
-    const numVal = (val !== undefined && val !== null && val !== '') ? Number(val) : 0;
-    grandTotal += numVal;
-    return {
-      item,
-      val: val !== undefined && val !== null ? val : '',
-      numVal,
-      actualMonth,
-    };
-  });
-
-  let runningTotal = 0;
-  const rowsHtml = bunchData.map(({ item, val, numVal, actualMonth }) => {
-    runningTotal += numVal;
-    const isDouble = item.isDoubleMonth;
-    const isCrossYear = item.year > (schedule[0]?.year ?? item.year);
-    const isMonthDisabled = (chalState.forecastYear === 2569) && actualMonth < 11;
-    const pct = grandTotal > 0 && numVal > 0 ? ((numVal / grandTotal) * 100).toFixed(1) : 0;
-
-    let cycleBadge = '';
-    if (chalState.forecastYear === 2569) {
-      if (actualMonth >= 11) {
-        cycleBadge = `<span class="badge-double-month" style="background:#dcfce7; color:#065f46;">เก็บปลายปี 69 ⭐</span>`;
-      } else {
-        cycleBadge = `<span class="badge-cycle-single" style="background:#f1f5f9; color:#94a3b8;">นอกช่วงปี 69</span>`;
-      }
-    } else if (isDouble && item.occurrenceInMonth === 2) {
-      cycleBadge = `<span class="badge-double-month" title="มี 2 ทะลายในเดือนนี้">รอบที่ 2 (2 ทะลาย/เดือน ⭐)</span>`;
-    } else if (isDouble && item.occurrenceInMonth === 1) {
-      cycleBadge = `<span class="badge-cycle-single">รอบที่ 1</span>`;
-    } else {
-      cycleBadge = `<span class="badge-cycle-single">รอบปกติ</span>`;
-    }
-
-    const statusBadge = (chalState.forecastYear === 2569)
-      ? (actualMonth >= 11 ? `<span class="badge-status-inyear" style="background:#ecfdf5; color:#065f46;">🍂 บันทึกปลายปี 69</span>` : `<span class="badge-status-cross" style="background:#f1f5f9; color:#94a3b8; border-color:#cbd5e1;">🔒 ม.ค.-ต.ค. ปิด</span>`)
-      : (isCrossYear
-        ? `<span class="badge-status-cross">⏩ ข้ามปี ${startYearBE + 1}</span>`
-        : `<span class="badge-status-inyear">🌿 ในรอบปี ${startYearBE}</span>`);
-
-    return `
-      <tr class="${isDouble ? 'is-double-row' : ''} ${isCrossYear ? 'is-cross-year-row' : ''}" data-bunch="${item.bunch_no}" data-month="${actualMonth}">
-        <td class="text-center font-bold">
-          <span class="tree-badge">${item.bunch_no}</span>
-        </td>
-        <td class="text-left">
-          <span class="timeline-date-cell">📅 ${item.thaiDate}</span>
-        </td>
-        <td class="text-left">
-          <strong>${MONTH_NAMES[item.month - 1]}</strong>
-          <small class="text-muted" style="margin-left:4px;">${item.year + 543}</small>
-        </td>
-        <td class="text-left">
-          ${cycleBadge}
-        </td>
-        <td class="text-center">
-          <span class="badge-interval">+${chalState.cycleInterval || 21} วัน</span>
-        </td>
-        <td class="text-center">
-          ${isMonthDisabled ? `
-            <input 
-              type="text" 
-              class="matrix-input timeline-fruit-input" 
-              disabled 
-              readonly 
-              tabindex="-1" 
-              value="" 
-              placeholder="—" 
-              style="background:#e2e8f0; color:#94a3b8; cursor:not-allowed; opacity:0.6;" 
-            />
-          ` : `
-            <input 
-              type="text" 
-              inputmode="numeric" 
-              pattern="[0-9]*" 
-              class="matrix-input timeline-fruit-input ${val ? 'has-val' : ''}" 
-              data-bunch="${item.bunch_no}" 
-              data-month="${actualMonth}" 
-              value="${val}" 
-              placeholder="-" 
-              autocomplete="off" 
-              onfocus="this.select()" 
-              onkeydown="if(event.key==='Enter'||event.key==='ArrowDown'){event.preventDefault();const n=document.querySelector(\`.timeline-fruit-input[data-bunch='\${Number(this.dataset.bunch)+1}']\`);if(n){n.focus();n.select();}}else if(event.key==='ArrowUp'){event.preventDefault();const p=document.querySelector(\`.timeline-fruit-input[data-bunch='\${Number(this.dataset.bunch)-1}']\`);if(p){p.focus();p.select();}}"
-              oninput="window.chalOnTimelineInput(this)" 
-            />
-          `}
-        </td>
-        <td class="text-right">
-          <strong class="timeline-cumul-val text-success">${runningTotal > 0 ? runningTotal.toLocaleString() : '-'}</strong> <small class="text-muted">ผล</small>
-        </td>
-        <td class="text-left">
-          <div class="timeline-progress-cell">
-            <div class="timeline-progress-track">
-              <div class="timeline-progress-fill" style="width: ${pct}%;"></div>
-            </div>
-            <span class="timeline-progress-text">${pct > 0 ? `${pct}%` : '-'}</span>
-          </div>
-        </td>
-        <td class="text-center">
-          ${statusBadge}
-        </td>
-      </tr>
-    `;
+  const schedule = get21DaySchedule();
+  const matrix = data.matrixMap;
+  const header = schedule.map(({bunch}) => `
+    <th scope="col" class="matrix-th-bunch" data-bunch="${bunch}">
+      <span class="th-bunch-sub">ทะลาย</span><span class="th-bunch-num">${bunch}</span>
+    </th>`).join('');
+  const rows = forecastSlots.map(slot => {
+    const cells = schedule.map(item => {
+      const value = matrix[`${item.bunch}_${slot}`];
+      return `<td class="matrix-cell">${forecastInput(item.bunch, slot, value)}</td>`;
+    }).join('');
+    return `<tr class="matrix-row-month ${slot === 0 ? 'carry-month' : ''}" data-slot="${slot}"
+        data-year="${slotYear(slot)}" data-month="${slot || 12}">
+      <td class="matrix-sticky-col matrix-month-label"><div class="month-title-group">
+        <strong>${slotLabel(slot)}</strong><small id="monthSum_${slot}"></small>
+      </div></td>${cells}</tr>`;
   }).join('');
-
-  const avgPerBunch = grandTotal > 0 ? (grandTotal / 20).toFixed(1) : '-';
-
-  // นับจำนวนทะลาย "ในรอบปี" / "ข้ามปี" จากปีจริงของแต่ละแถว (ไม่ hardcode)
-  const startYearCE = schedule[0]?.year ?? new Date().getFullYear();
-  const inYearCount = schedule.filter((s) => s.year === startYearCE).length;
-  const crossYearCount = schedule.length - inYearCount;
-  const crossYearLabel = crossYearCount > 0
-    ? ` / ข้ามปี ${startYearBE + 1}: ${crossYearCount} ทะลาย`
-    : '';
-
   container.innerHTML = `
-    <table class="data-table timeline-table">
-      <thead>
-        <tr>
-          <th style="width:75px;" class="text-center">ทะลายที่</th>
-          <th style="width:160px;" class="text-left">วันที่คาดการณ์เก็บเกี่ยว</th>
-          <th style="width:140px;" class="text-left">เดือนที่ตก</th>
-          <th style="width:190px;" class="text-left">รอบการตัดในเดือน</th>
-          <th style="width:90px;" class="text-center">ระยะห่าง</th>
-          <th style="width:130px;" class="text-center">ผลคาดการณ์ (ลูก)</th>
-          <th style="width:130px;" class="text-right">ผลสะสม (ลูก)</th>
-          <th style="width:160px;" class="text-left">สัดส่วน (%)</th>
-          <th style="width:130px;" class="text-center">สถานะรอบ</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${rowsHtml}
-      </tbody>
-      <tfoot>
-        <tr class="timeline-footer-row font-bold">
-          <td colspan="5" class="text-left" style="padding-left:16px;">
-            <span>รวมทั้งหมด ${schedule.length} ทะลาย (ในรอบปี ${startYearBE}: ${inYearCount} ทะลาย${crossYearLabel})</span>
-          </td>
-          <td class="text-center">
-            <strong id="chalTimelineGrandTotal" class="text-success" style="font-size:15px;">${grandTotal > 0 ? grandTotal.toLocaleString() : '-'}</strong> <small>ลูก</small>
-          </td>
-          <td class="text-right">
-            <strong id="chalTimelineCumulTotal" class="text-success">${runningTotal > 0 ? runningTotal.toLocaleString() : '-'}</strong> <small>ลูก</small>
-          </td>
-          <td class="text-left">
-            <span class="text-muted small">${grandTotal > 0 ? '100.0%' : '-'}</span>
-          </td>
-          <td class="text-center">
-            <span id="chalTimelineAvgPerBunch" class="text-primary small font-bold">เฉลี่ย ${avgPerBunch} ลูก/ทะลาย</span>
-          </td>
-        </tr>
-      </tfoot>
+    <table class="matrix-table" aria-label="จำนวนผลตามเดือนที่คาดว่าจะตัด">
+      <thead><tr><th class="matrix-sticky-col matrix-th-month">เดือนเก็บเกี่ยว</th>${header}</tr></thead>
+      <tbody>${rows}</tbody>
+      <tfoot><tr class="matrix-footer-row">
+        <td class="matrix-sticky-col matrix-footer-label">รวม <span id="chalMatrixGrandTotal"></span></td>
+        ${schedule.map(({bunch}) => `<td class="matrix-bunch-sum" id="bSum_${bunch}">-</td>`).join('')}
+      </tr></tfoot>
     </table>
-  `;
+    <div class="month-chart" id="chalMonthChart"></div>`;
+  container.onmouseover = event => {
+    const row = event.target.closest('[data-slot].matrix-row-month, .month-bar');
+    for (const el of container.querySelectorAll('.matrix-row-month, .month-bar')) {
+      el.classList.toggle(el.matches('.month-bar') ? 'highlight-month' : 'highlight-month-row',
+        !!row && row.dataset.slot === el.dataset.slot);
+    }
+  };
+  container.onmouseleave = () => container.querySelectorAll('.highlight-month,.highlight-month-row')
+    .forEach(el => el.classList.remove('highlight-month','highlight-month-row'));
+  refreshForecastTotals();
+  renderTimelineSchedule(data);
+  for (const btn of document.querySelectorAll('#chalTab_forecast [id^="chalBtnSave"], #chalBtnAutoProject, #chalBtnApplyBaseline2569, #chalBtnClearForecast, #chalTab_forecast [onclick*="chalClearForecastMatrix"]')) {
+    btn.disabled = !forecastEditor.canEdit;
+  }
+  if (!forecastEditor.canEdit) cel('chalSaveStatusText').textContent = 'ดูได้อย่างเดียว แปลงอยู่นอกพื้นที่รับผิดชอบ';
 }
 
-function updateTimelineTableCalculations() {
-  const table = document.querySelector('.timeline-table');
-  if (!table) return;
-
-  const matrixMap = chalState.forecastData?.matrixMap || {};
-  let grandTotal = 0;
-  const bunchVals = new Array(21).fill(0);
-
-  for (let b = 1; b <= 20; b++) {
-    for (let m = 1; m <= 12; m++) {
-      const v = Number(matrixMap[`${b}_${m}`]) || 0;
-      if (v > 0) {
-        bunchVals[b] = v;
-        break;
+function refreshForecastTotals() {
+  const matrix = forecastEditor.data.matrixMap;
+  const months = forecastSlots.map(() => ({ fruits: 0, bunches: [] }));
+  let annualBunches = 0;
+  for (const item of get21DaySchedule()) {
+    const b = item.bunch;
+    let sum = 0;
+    const active = bunchSlots(matrix, b);
+    for (const slot of forecastSlots) {
+      const count = Number(matrix[`${b}_${slot}`]) || 0;
+      if (count) {
+        months[slot].fruits += count;
+        months[slot].bunches.push(b);
+        sum += count;
+        if (slot !== 0) annualBunches++;
       }
+      const inp = matrixInput(b, slot);
+      const highlight = active.length ? count > 0 : slot === item.slot;
+      inp.parentElement.classList.toggle('cycle-spotlight', highlight);
+      inp.placeholder = highlight ? '•' : '-';
     }
-    grandTotal += bunchVals[b];
+    cel(`bSum_${b}`).textContent = sum || '-';
   }
-
-  let running = 0;
-  for (let b = 1; b <= 20; b++) {
-    const v = bunchVals[b];
-    running += v;
-    const row = table.querySelector(`tr[data-bunch="${b}"]`);
-    if (row) {
-      const cumulEl = row.querySelector('.timeline-cumul-val');
-      if (cumulEl) cumulEl.textContent = running > 0 ? running.toLocaleString() : '-';
-
-      const pct = grandTotal > 0 && v > 0 ? ((v / grandTotal) * 100).toFixed(1) : 0;
-      const fillEl = row.querySelector('.timeline-progress-fill');
-      if (fillEl) fillEl.style.width = `${pct}%`;
-      const textEl = row.querySelector('.timeline-progress-text');
-      if (textEl) textEl.textContent = pct > 0 ? `${pct}%` : '-';
-    }
+  const total = months.reduce((n, x) => n + x.fruits, 0);
+  const annual = total - months[0].fruits;
+  const fruits = n => `${n.toLocaleString()} ผล`;
+  cel('decemberCarryTotal').textContent = fruits(months[0].fruits);
+  cel('annualForecastTotal').textContent = fruits(annual);
+  cel('chalTreeTotalVal').textContent = fruits(annual);
+  cel('chalTreeAvgBunchVal').textContent = annualBunches ? `${(annual / annualBunches).toFixed(1)} ผล/ทะลาย` : '-';
+  for (const id of ['chalMatrixGrandTotal','chalBottomGrandTotal','chalTimelineBottomGrandTotal']) {
+    cel(id).textContent = fruits(total);
   }
-
-  const grandEl = cel('chalTimelineGrandTotal');
-  if (grandEl) grandEl.textContent = grandTotal > 0 ? grandTotal.toLocaleString() : '-';
-
-  const cumulTotalEl = cel('chalTimelineCumulTotal');
-  if (cumulTotalEl) cumulTotalEl.textContent = grandTotal > 0 ? grandTotal.toLocaleString() : '-';
-
-  const avgEl = cel('chalTimelineAvgPerBunch');
-  if (avgEl) {
-    avgEl.textContent = grandTotal > 0 ? `เฉลี่ย ${(grandTotal / 20).toFixed(1)} ลูก/ทะลาย` : 'เฉลี่ย - ลูก/ทะลาย';
-  }
+  const max = Math.max(1, ...months.map(x => x.fruits));
+  cel('chalMonthChart').innerHTML = months.map(({fruits: count, bunches}, slot) => {
+    cel(`monthSum_${slot}`).textContent = count ? fruits(count) : '';
+    return `<button type="button" class="month-bar ${count ? 'has-val' : ''}" data-slot="${slot}"
+      title="${slotLabel(slot)} ${fruits(count)}">
+      <span class="month-bar-val">${count || '-'}</span>
+      <div class="month-bar-track"><div class="month-bar-fill" style="height:${count / max * 100}%"></div></div>
+      <strong class="month-bar-name">${slotLabel(slot)}</strong>
+      <span class="month-bar-chips">${bunches.map(b => `ท.${b}`).join(' ') || '&nbsp;'}</span>
+    </button>`;
+  }).join('');
+  cel('chalMonthChart').onclick = e => {
+    const bar = e.target.closest('.month-bar');
+    if (!bar) return;
+    const slot = Number(bar.dataset.slot);
+    matrixInput(months[slot].bunches[0] || 1, slot).focus();
+  };
 }
 
-window.chalOnMatrixInput = (input) => {
-  const isYear2569 = (chalState.forecastYear === 2569);
-  const month = Number(input.dataset.month);
-  if (isYear2569 && month < 11) {
-    input.value = '';
-    return;
-  }
-  input.value = input.value.replace(/[^0-9]/g, '');
-  const val = input.value;
+function matrixInput(bunch, slot) {
+  return document.querySelector(`#chalMatrixTableWrap input[data-bunch="${bunch}"][data-slot="${slot}"]`);
+}
+
+function renderTimelineSchedule(data) {
+  if (!forecastEditor) return;
+  const matrix = data.matrixMap;
+  // Existing records may use the same bunch number in both years. Show both.
+  const rows = get21DaySchedule().flatMap(item => {
+    const slots = bunchSlots(matrix, item.bunch);
+    return (slots.length ? slots : [item.slot]).map(slot => ({ ...item, actual: slot }));
+  });
+  cel('chalTimelineSchedule').innerHTML = `
+    <table class="data-table timeline-table">
+      <thead><tr><th>ทะลาย</th><th>วันที่ตามรอบตัด</th><th>เดือนที่คาดว่าจะตัด</th><th>รอบในเดือน</th><th>ระยะห่าง</th><th>จำนวนผล</th><th>สะสม (ผล)</th><th>สัดส่วน</th></tr></thead>
+      <tbody>${rows.map(({bunch, thaiDate, slot, actual}) => `
+        <tr class="${actual === null ? 'is-cross-year-row' : ''}">
+          <td><span class="tree-badge">${bunch}</span></td>
+          <td>${thaiDate}</td>
+          <td>${actual === null ? 'นอกช่วงบันทึก' : slotLabel(actual) + (actual !== slot ? ' (ตามตาราง)' : '')}</td>
+          <td>${actual === null ? '-' : rows.filter(r => r.actual === actual && r.bunch <= bunch).length}</td>
+          <td>${bunch === 1 ? 'เริ่มต้น' : '+' + (Number(cel('chalCycleInterval').value) || 21) + ' วัน'}</td>
+          <td>${actual === null ? '-' : forecastInput(bunch, actual, matrix[`${bunch}_${actual}`], true)}</td>
+          <td class="timeline-cumul-val"></td>
+          <td><div class="timeline-progress-cell"><div class="timeline-progress-track"><div class="timeline-progress-fill"></div></div><span class="timeline-progress-text"></span></div></td>
+        </tr>`).join('')}</tbody>
+    </table>`;
+  const wrap = cel('chalTimelineSchedule');
+  wrap.onkeydown = event => {
+    if (!['Enter','ArrowDown','ArrowUp'].includes(event.key)) return;
+    event.preventDefault();
+    const inputs = Array.from(wrap.querySelectorAll('input'));
+    inputs[inputs.indexOf(event.target) + (event.key === 'ArrowUp' ? -1 : 1)]?.focus();
+  };
+  updateTimelineTotals();
+}
+
+function updateTimelineTotals() {
+  const rows = Array.from(cel('chalTimelineSchedule').querySelectorAll('tbody tr'));
+  const counts = rows.map(row => Number(row.querySelector('input')?.value) || 0);
+  const total = counts.reduce((n, x) => n + x, 0);
+  let cumulative = 0;
+  rows.forEach((row, i) => {
+    cumulative += counts[i];
+    row.querySelector('.timeline-cumul-val').textContent = cumulative || '-';
+    row.querySelector('.timeline-progress-fill').style.width = total ? `${counts[i] * 100 / total}%` : '0%';
+    row.querySelector('.timeline-progress-text').textContent = counts[i] ? `${(counts[i] * 100 / total).toFixed(1)}%` : '-';
+  });
+}
+
+window.chalOnMatrixInput = input => {
+  if (!forecastEditor?.canEdit) return;
   const bunch = Number(input.dataset.bunch);
-
-  input.classList.toggle('has-val', Number(val) > 0);
-
-  if (!chalState.forecastData) chalState.forecastData = {};
-  if (!chalState.forecastData.matrixMap) chalState.forecastData.matrixMap = {};
-
-  // Rule: 1 bunch only ever belongs to 1 harvest month per tree!
-  // If setting a positive count, clear this bunch in all other months
-  if (val && Number(val) > 0) {
-    for (let m = 1; m <= 12; m++) {
-      if (m !== month) {
-        chalState.forecastData.matrixMap[`${bunch}_${m}`] = '';
-        const otherInp = document.querySelector(`#chalMatrixTableWrap .matrix-input[data-bunch="${bunch}"][data-month="${m}"]`);
-        if (otherInp) {
-          otherInp.value = '';
-          otherInp.classList.remove('has-val');
-        }
-      }
+  const slot = Number(input.dataset.slot);
+  const matrix = forecastEditor.data.matrixMap;
+  input.value = input.value.replace(/[^0-9]/g, '');
+  const value = Number(input.value);
+  if (value > 0 && !matrix[`${bunch}_${slot}`]) {
+    for (const prev of bunchSlots(matrix, bunch)) {
+      if (slotYear(prev) !== slotYear(slot) &&
+          !confirm(`ทะลาย ${bunch} มี ${matrix[bunch + '_' + prev]} ผลใน ${slotLabel(prev)} ต้องการย้ายมาที่ ${slotLabel(slot)} หรือไม่? กดยกเลิกเพื่อเก็บข้อมูลทั้งสองปี`)) continue;
+      delete matrix[`${bunch}_${prev}`];
+      const other = matrixInput(bunch, prev);
+      other.value = '';
+      other.classList.remove('has-val');
     }
-    chalState.forecastData.matrixMap[`${bunch}_${month}`] = Number(val);
-  } else {
-    chalState.forecastData.matrixMap[`${bunch}_${month}`] = '';
   }
-
-  // Synchronize to timeline view input
-  const timelineInp = document.querySelector(`.timeline-fruit-input[data-bunch="${bunch}"]`);
-  if (timelineInp) {
-    timelineInp.value = val;
-    timelineInp.dataset.month = String(month);
-    timelineInp.classList.toggle('has-val', Number(val) > 0);
-  }
-
-  recalculateAllForecastSums();
-  updateSaveStatus('dirty');
-  triggerDebouncedAutoSave();
+  forecastEditor.preview?.delete(`${bunch}_${slot}`);
+  matrix[`${bunch}_${slot}`] = value;
+  const grid = matrixInput(bunch, slot);
+  grid.value = input.value;
+  input.classList.toggle('has-val', value > 0);
+  grid.classList.toggle('has-val', value > 0);
+  refreshForecastTotals();
+  if (input === grid) renderTimelineSchedule(forecastEditor.data);
+  else updateTimelineTotals();
+  markForecastEdited();
 };
 
-window.chalOnTimelineInput = (input) => {
-  const isYear2569 = (chalState.forecastYear === 2569);
-  const month = Number(input.dataset.month);
-  if (isYear2569 && month < 11) {
-    input.value = '';
+function fillForecastSchedule(countFor) {
+  if (!forecastEditor?.canEdit) return;
+  for (const id of ['chalCycleStartDate', 'chalCycleInterval', 'chalCycleAvgFruits']) {
+    if (!cel(id).reportValidity()) return;
+  }
+  const matrix = forecastEditor.data.matrixMap;
+  const schedule = get21DaySchedule().filter(item => item.slot !== null);
+  // Pre-fill only blank bunches. Never replace counts collected in the field.
+  const empty = schedule.filter(item => !bunchSlots(matrix, item.bunch).length);
+  if (!empty.length) {
+    alert('ไม่มีทะลายว่างในช่วงที่เลือก ข้อมูลเดิมยังอยู่ครบ');
     return;
   }
-  input.value = input.value.replace(/[^0-9]/g, '');
-  const val = input.value;
-  const bunch = Number(input.dataset.bunch);
-
-  input.classList.toggle('has-val', Number(val) > 0);
-
-  if (!chalState.forecastData) chalState.forecastData = {};
-  if (!chalState.forecastData.matrixMap) chalState.forecastData.matrixMap = {};
-
-  // Clear other months for this bunch in matrixMap & matrix table
-  for (let m = 1; m <= 12; m++) {
-    if (m !== month) {
-      chalState.forecastData.matrixMap[`${bunch}_${m}`] = '';
-      const otherInp = document.querySelector(`#chalMatrixTableWrap .matrix-input[data-bunch="${bunch}"][data-month="${m}"]`);
-      if (otherInp) {
-        otherInp.value = '';
-        otherInp.classList.remove('has-val');
-      }
-    }
+  forecastEditor.preview ??= new Set();
+  for (const item of empty) {
+    const key = `${item.bunch}_${item.slot}`;
+    matrix[key] = countFor(item);
+    forecastEditor.preview.add(key);
   }
-
-  chalState.forecastData.matrixMap[`${bunch}_${month}`] = val ? Number(val) : '';
-
-  // Synchronize to matrix view input
-  const matrixInp = document.querySelector(`#chalMatrixTableWrap .matrix-input[data-bunch="${bunch}"][data-month="${month}"]`);
-  if (matrixInp) {
-    matrixInp.value = val;
-    matrixInp.classList.toggle('has-val', Number(val) > 0);
-  }
-
-  recalculateAllForecastSums();
-};
-
-function recalculateAllForecastSums() {
-  const matrixMap = chalState.forecastData?.matrixMap || {};
-
-  // Recalculate row sums (months)
-  const monthlyTotals = new Array(12).fill(0);
-  for (let m = 1; m <= 12; m++) {
-    let rowSum = 0;
-    for (let b = 1; b <= 20; b++) {
-      const v = Number(matrixMap[`${b}_${m}`]) || 0;
-      rowSum += v;
-    }
-    monthlyTotals[m - 1] = rowSum;
-  }
-
-  // Recalculate column sums (bunches)
-  let total = 0;
-  const bunchSums = new Array(21).fill(0);
-  for (let b = 1; b <= 20; b++) {
-    let bSum = 0;
-    for (let m = 1; m <= 12; m++) {
-      bSum += Number(matrixMap[`${b}_${m}`]) || 0;
-    }
-    bunchSums[b] = bSum;
-    total += bSum;
-    const bSumEl = cel(`bSum_${b}`);
-    if (bSumEl) bSumEl.textContent = bSum > 0 ? bSum : '-';
-  }
-
-  refreshMonthChart(matrixMap);
-
-  const isYear2569 = (chalState.forecastYear === 2569);
-  const grandEl = cel('chalMatrixGrandTotal');
-  if (grandEl) {
-    grandEl.textContent = total > 0 
-      ? (isYear2569 ? `(${total.toLocaleString()} ผล ปลายปี 69)` : `(${total.toLocaleString()} ผล)`) 
-      : '';
-  }
-
-  // Update KPI cards
-  const treeTotalValEl = cel('chalTreeTotalVal');
-  if (treeTotalValEl) {
-    treeTotalValEl.textContent = isYear2569 ? `${total.toLocaleString()} ผล (ปลายปี 2569)` : `${total.toLocaleString()} ผล/ปี`;
-  }
-
-  const avgBunchEl = cel('chalTreeAvgBunchVal');
-  if (avgBunchEl) {
-    const activeBunches = bunchSums.filter((s, idx) => idx > 0 && s > 0).length;
-    const divisor = isYear2569 ? Math.max(1, activeBunches) : 20;
-    avgBunchEl.textContent = total > 0 ? `${(total / divisor).toFixed(1)} ผล/ทะลาย` : '-';
-  }
-
-  const plot = chalState.plots.find((p) => p.id === chalState.selectedPlotId);
-  const treesPerRai = plot ? (plot.trees_per_rai || 35) : 35;
-  const prodArea = plot ? (plot.productive_area_rai || 1) : 1;
-  const estPlotTotal = Math.round(total * treesPerRai * prodArea);
-  const plotEstEl = cel('chalPlotEstimatedYield');
-  if (plotEstEl) {
-    plotEstEl.textContent = isYear2569 
-      ? `${estPlotTotal.toLocaleString()} ผล (ปลายปี 2569)` 
-      : `${estPlotTotal.toLocaleString()} ผล/แปลง/ปี`;
-  }
-
-  const bTotalEl = cel('chalBottomGrandTotal');
-  if (bTotalEl) bTotalEl.textContent = `${total.toLocaleString()} ผล`;
-  const tTimelineTotalEl = cel('chalTimelineBottomGrandTotal');
-  if (tTimelineTotalEl) tTimelineTotalEl.textContent = `${total.toLocaleString()} ผล`;
-
-  if (chalState.forecastData) {
-    chalState.forecastData.treeTotal = total;
-    chalState.forecastData.monthlyTotals = monthlyTotals;
-  }
-
-  // Live comparison against 2569 Baseline
-  const b = chalState.forecastData?.baseline2569;
-  const badgeEl = cel('chalBaselineComparisonBadge');
-  const diffEl = cel('chalBaselineComparisonDiff');
-  if (b && badgeEl) {
-    if (estPlotTotal > 0 && b.totalAnnualYield > 0) {
-      const diff = estPlotTotal - b.totalAnnualYield;
-      const diffPct = Math.round((diff / b.totalAnnualYield) * 100);
-      const isAbove = diffPct >= 0;
-      badgeEl.textContent = isAbove ? `+${diffPct}% เหนือเกณฑ์ 69` : `${diffPct}% ต่ำกว่าเกณฑ์ 69`;
-      badgeEl.style.color = isAbove ? '#16a34a' : '#d97706';
-      if (diffEl) {
-        diffEl.textContent = `ผลนับจริง: ${estPlotTotal.toLocaleString()} vs ฐาน: ${b.totalAnnualYield.toLocaleString()} (ต่าง ${Math.abs(diff).toLocaleString()} ผล)`;
-      }
-    } else {
-      badgeEl.textContent = 'รอผลการนับจริง';
-      badgeEl.style.color = '#6b7280';
-      if (diffEl) diffEl.textContent = '(ใช้ฐาน 69 เป็นตัวเลขประมาณการล่วงหน้า)';
-    }
-  }
-
-  updateTimelineTableCalculations();
+  renderMatrixGrid(forecastEditor.data);
+  markForecastEdited(false);
+  showToastNotification(`เติม ${empty.length} ทะลายที่ยังว่าง`, 'ตรวจสอบจำนวนผลและเดือนที่คาดว่าจะตัด แล้วกดบันทึก', 'success');
 }
 
 window.chalApplyBaseline2569ToTimeline = () => {
-  const b = chalState.forecastData?.baseline2569;
-  if (!b) {
-    alert('ไม่พบข้อมูลฐานสถิติปี 2569 ของแปลงนี้');
-    return;
-  }
-
-  const startDateStr = cel('chalCycleStartDate')?.value || DEFAULT_CYCLE_START;
-  const interval = Number(cel('chalCycleInterval')?.value) || 21;
-  const schedule = get21DaySchedule(startDateStr, interval, 20);
-
-  // Expected fruits per tree across ~18 bunches per year based on 2569 official yield
-  const annualTreeYield = b.yieldPerTree > 0 ? b.yieldPerTree : (b.totalAnnualYield / Math.max(1, (b.productiveAreaRai * (b.treesPerRai || 35))));
-  const baseFruitPerBunch = Math.max(5, Math.round(annualTreeYield / 18));
-
-  // Seasonality multiplier map from official 2569 monthly percentages
-  const monthMap = {};
-  if (Array.isArray(b.monthlyDistribution)) {
-    b.monthlyDistribution.forEach((m) => {
-      monthMap[m.month] = m.percent;
-    });
-  }
-
-  // Clear existing matrix inputs
-  document.querySelectorAll('.matrix-input').forEach((inp) => {
-    inp.value = '';
-    inp.classList.remove('has-val');
+  const b = forecastEditor?.data.baseline2569;
+  if (!b) return;
+  const annual = b.yieldPerTree > 0 ? b.yieldPerTree : (b.totalAnnualYield / Math.max(1, b.productiveAreaRai * (b.treesPerRai || 35)));
+  const base = Math.max(5, Math.round(annual / 18));
+  fillForecastSchedule(item => {
+    const percent = b.monthlyDistribution?.find(m => m.month === item.month)?.percent || (100 / 12);
+    return Math.max(3, Math.round(base * percent / (100 / 12)));
   });
-
-  if (!chalState.forecastData) chalState.forecastData = {};
-  chalState.forecastData.matrixMap = {};
-
-  // Distribute based on 2569 seasonality
-  for (const s of schedule) {
-    const monthPct = monthMap[s.month] || (100 / 12);
-    const multiplier = monthPct / (100 / 12);
-    const bunchFruits = Math.max(3, Math.round(baseFruitPerBunch * multiplier));
-
-    chalState.forecastData.matrixMap[`${s.bunch_no}_${s.month}`] = bunchFruits;
-    const inp = document.querySelector(`.matrix-input[data-bunch="${s.bunch_no}"][data-month="${s.month}"]`);
-    if (inp) {
-      inp.value = bunchFruits;
-      inp.classList.add('has-val');
-    }
-  }
-
-  recalculateAllForecastSums();
-  if (chalState.forecastViewMode === 'timeline') {
-    renderTimelineSchedule(chalState.forecastData, schedule);
-  } else {
-    renderMatrixGrid(chalState.forecastData);
-  }
-
-  const sampleMode = b.isDemo === true || window.COCONUT_DEMO_MODE === true;
-  const baselineLabel = sampleMode ? 'ข้อมูลจำลองสำหรับสาธิต' : `เกณฑ์ทางการ อ.${b.districtName}`;
-  const distributionLabel = sampleMode ? 'สัดส่วนตัวอย่าง 12 เดือน' : 'สัดส่วนฤดูกาล 12 เดือน';
-  alert(`⚡ นำฐานสถิติปี 2569 เป็นตัวตั้งต้นสำเร็จ!\n\n• อ้างอิง${baselineLabel}: ${b.yieldPerRai.toLocaleString()} ผล/ไร่/ปี\n• เฉลี่ยต้นนี้ประมาณ ${baseFruitPerBunch} ผล/ทะลาย (กระจายตาม${distributionLabel})\n• สามารถปรับแก้ตัวเลขตามการนับจริงหน้างาน แล้วกด "💾 บันทึกข้อมูลคาดการณ์" ได้เลย`);
 };
 
-window.chalAutoProject21Days = () => {
-  const startDateStr = cel('chalCycleStartDate')?.value || DEFAULT_CYCLE_START;
-  const interval = Number(cel('chalCycleInterval')?.value) || 21;
-  const avgFruits = Number(cel('chalCycleAvgFruits')?.value) || 12;
-
-  chalState.cycleStartDate = startDateStr;
-  chalState.cycleInterval = interval;
-  chalState.cycleAvgFruits = avgFruits;
-
-  const schedule = get21DaySchedule(startDateStr, interval, 20);
-
-  // Clear all matrix inputs for this tree
-  document.querySelectorAll('.matrix-input').forEach((inp) => {
-    inp.value = '';
-    inp.classList.remove('has-val');
-  });
-
-  if (!chalState.forecastData) chalState.forecastData = {};
-  chalState.forecastData.matrixMap = {};
-
-  // Check if year 2569
-  if (chalState.forecastYear === 2569) {
-    // In Year 2569: Start recording in late year (พ.ย. - ธ.ค.) for late bunches (18-20)
-    const lateBunches = [
-      { bunch: 18, month: 11, fruits: avgFruits },
-      { bunch: 19, month: 12, fruits: avgFruits },
-      { bunch: 20, month: 12, fruits: avgFruits },
-    ];
-    for (const item of lateBunches) {
-      chalState.forecastData.matrixMap[`${item.bunch}_${item.month}`] = item.fruits;
-      const inp = document.querySelector(`#chalMatrixTableWrap .matrix-input[data-bunch="${item.bunch}"][data-month="${item.month}"]`);
-      if (inp) {
-        inp.value = item.fruits;
-        inp.classList.add('has-val');
-      }
-    }
-    recalculateAllForecastSums();
-    updateSaveStatus('dirty');
-    renderTimelineSchedule(chalState.forecastData, schedule);
-    alert(`⚡ จัดรอบตัดปี 2569 สำเร็จ!\n\n• บันทึกเฉพาะช่วงปลายปี: เดือน พ.ย. และ ธ.ค. (ทะลายที่ 18, 19, 20 รวม 3 ทะลาย เฉลี่ย ${avgFruits} ผล/ทะลาย)\n• เดือน ม.ค. - ต.ค. ปิดไม่ให้กรอก\n• ยอดรวมบันทึกปลายปี: ${(avgFruits * 3).toLocaleString()} ผล\n• กด "💾 บันทึกข้อมูลคาดการณ์" เพื่อบันทึกข้อมูล`);
-    return;
-  }
-
-  // Fill in according to 21-day schedule
-  for (const s of schedule) {
-    chalState.forecastData.matrixMap[`${s.bunch_no}_${s.month}`] = avgFruits;
-    const inp = document.querySelector(`.matrix-input[data-bunch="${s.bunch_no}"][data-month="${s.month}"]`);
-    if (inp) {
-      inp.value = avgFruits;
-      inp.classList.add('has-val');
-    }
-  }
-
-  recalculateAllForecastSums();
-  updateSaveStatus('dirty');
-  renderTimelineSchedule(chalState.forecastData, schedule);
-
-  const doubleMonths = [...new Set(schedule.filter(s => s.isDoubleMonth).map(s => MONTH_NAMES[s.month - 1]))];
-
-  alert(`⚡ จัดรอบตัด 21 วันอัตโนมัติสำเร็จ!\n\n• ทะลายที่ 1-20 ได้รับการจัดวันตัดห่างกันทีละ ${interval} วัน\n• ใน 1 ปี (365 วัน) จะเก็บเกี่ยวได้ 18 ทะลาย\n• มี ${doubleMonths.length} เดือนที่มีรอบเก็บ 2 ทะลาย (${doubleMonths.join(', ')})\n• ยอดคาดการณ์รวมต้นนี้: ${(avgFruits * 18).toLocaleString()} - ${(avgFruits * 20).toLocaleString()} ผล/ปี`);
-};
+window.chalAutoProject21Days = () => fillForecastSchedule(() => Number(cel('chalCycleAvgFruits').value) || 12);
 
 window.chalSwitchForecastView = (mode) => {
   chalState.forecastViewMode = mode;
@@ -2218,21 +1561,8 @@ window.chalSwitchForecastView = (mode) => {
 };
 
 function renderForecastKPIs(data) {
-  const plot = data.plot;
   const summary = data.plotSummary || {};
-  const isYear2569 = (chalState.forecastYear === 2569);
-
-  cel('chalTreeTotalVal').textContent = isYear2569
-    ? `${(data.treeTotal || 0).toLocaleString()} ผล (ปลายปี 2569)`
-    : `${(data.treeTotal || 0).toLocaleString()} ผล/ปี`;
-
-  cel('chalTreeAvgBunchVal').textContent = data.treeTotal > 0
-    ? (isYear2569 ? `${(data.treeTotal / 3).toFixed(1)} ผล/ทะลาย (ปลายปี)` : `${(data.treeTotal / 20).toFixed(1)} ผล/ทะลาย`)
-    : '-';
-
-  cel('chalPlotEstimatedYield').textContent = isYear2569
-    ? `${(summary.estimatedPlotYieldPerYear || 0).toLocaleString()} ผล (ปลายปี 2569)`
-    : `${(summary.estimatedPlotYieldPerYear || 0).toLocaleString()} ผล/แปลง/ปี`;
+  cel('chalPlotEstimatedYield').textContent = `${(summary.estimatedPlotYieldPerYear || 0).toLocaleString()} ผล/แปลง/ปี`;
   cel('chalActiveTreesVal').textContent = `${summary.activeTreesCount || 0} จาก ${summary.totalTrees || 35} ต้น`;
 
   const activePointsSub = cel('chalActivePointsSub');
@@ -2333,103 +1663,6 @@ function renderBaseline2569Section(data) {
       </div>
     `).join('');
   }
-}
-
-async function onSaveForecastMatrix() {
-  if (autoSaveTimer) clearTimeout(autoSaveTimer);
-  const plotId = cel('chalForecastPlotSelect')?.value || cel('chalPlotSelect')?.value || chalState.selectedPlotId;
-  if (!plotId) {
-    alert('กรุณาเลือกแปลงก่อนบันทึก');
-    return;
-  }
-
-  const entries = [];
-  const bunchMap = new Map();
-  const harvestYear = Number(chalState.forecastYear || 2570);
-  const isYear2569 = (harvestYear === 2569);
-
-  // Query ONLY inputs from the 12-month matrix table to prevent duplicates from timeline
-  document.querySelectorAll('#chalMatrixTableWrap .matrix-input').forEach((inp) => {
-    if (inp.disabled) return;
-    const bunch_no = Number(inp.dataset.bunch);
-    const harvest_month = Number(inp.dataset.month);
-    const fruit_count = Number(inp.value) || 0;
-    if (isYear2569 && (harvest_month < 11 || harvest_month > 12)) return;
-    if (fruit_count > 0) {
-      bunchMap.set(bunch_no, { bunch_no, harvest_month, fruit_count });
-    }
-  });
-
-  // Fallback: If table is not rendered or user worked strictly from timeline
-  if (bunchMap.size === 0 && chalState.forecastData?.matrixMap) {
-    for (let b = 1; b <= 20; b++) {
-      for (let m = 1; m <= 12; m++) {
-        if (isYear2569 && (m < 11 || m > 12)) continue;
-        const count = Number(chalState.forecastData.matrixMap[`${b}_${m}`]) || 0;
-        if (count > 0) {
-          bunchMap.set(b, { bunch_no: b, harvest_month: m, fruit_count: count });
-        }
-      }
-    }
-  }
-
-  let totalFruits = 0;
-  for (const item of bunchMap.values()) {
-    entries.push(item);
-    totalFruits += item.fruit_count;
-  }
-
-  const currentTree = SAMPLE_TREES.find((t) => t.pos === chalState.selectedTreePos) || SAMPLE_TREES[0];
-  const pointLabel = chalState.selectedPointLabel || 'จุดที่ 1';
-
-  try {
-    updateSaveStatus('saving');
-    await chalApi('/api/challenge/forecast', {
-      method: 'POST',
-      body: JSON.stringify({
-        plot_id: Number(plotId),
-        tree_no: currentTree.no,
-        tree_position: currentTree.pos,
-        point_label: pointLabel,
-        harvest_year: harvestYear,
-        entries,
-      }),
-    });
-    updateSaveStatus('saved');
-    showToastNotification(
-      'บันทึกข้อมูลเข้าระบบเรียบร้อยแล้ว!',
-      `[${pointLabel} • ${currentTree.label} • ปี ${harvestYear}] รวม ${totalFruits.toLocaleString()} ผล เข้าตู้เอกสารฐานข้อมูลหลัก (Cloudflare D1) เรียบร้อยแล้ว`,
-      'success'
-    );
-    await loadForecastMatrix();
-  } catch (err) {
-    updateSaveStatus('dirty');
-    showToastNotification('บันทึกไม่สำเร็จ', err.message, 'error');
-    alert('เกิดข้อผิดพลาดในการบันทึก: ' + err.message);
-  }
-}
-
-window.chalSaveForecastMatrix = onSaveForecastMatrix;
-window.chalClearForecastMatrix = onClearForecastMatrix;
-
-function onClearForecastMatrix() {
-  if (!confirm('ต้องการล้างค่าตัวเลขในตารางทั้งหมดของต้นนี้หรือไม่?')) return;
-  document.querySelectorAll('.matrix-input').forEach((inp) => {
-    inp.value = '';
-    inp.classList.remove('has-val');
-  });
-  for (let m = 1; m <= 12; m++) {
-    const el = cel(`mSum_${m}`);
-    if (el) el.textContent = '-';
-  }
-  for (let b = 1; b <= 20; b++) {
-    const el = cel(`bSum_${b}`);
-    if (el) el.textContent = '-';
-  }
-  const grandEl = cel('chalMatrixGrandTotal');
-  if (grandEl) grandEl.textContent = '0';
-  const treeTotalValEl = cel('chalTreeTotalVal');
-  if (treeTotalValEl) treeTotalValEl.textContent = '0 ผล/ปี';
 }
 
 // ==========================================

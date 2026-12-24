@@ -29,6 +29,7 @@ def serve(route):
             writes.append(request.post_data_json)
         return route.fulfill(json=dict(user=dict(role='admin', province_label='ทดสอบ'),
             roundDates=[], rounds=[], entries=[], records=macro, plots=plots, plot=plots[0],
+            matrixMap={"2_1": 9, "3_12": 4}, december={"1": 2},
             plotSummary=dict(activeTreesCount=3, estimatedPlotYieldPerYear=140),
             cuts=[dict(cut_round=1, cut_date='2027-01-22', total_yield=52, id=1)]))
     path = public / (url.path.strip('/') or 'index.html')
@@ -78,6 +79,14 @@ with sync_playwright() as pw:
                 if name == 'economy':
                     assert loc(panel).evaluate('e=>e.scrollWidth <= e.clientWidth')
                 if name == 'forecast':
+                    rows = loc('.matrix-row-month')
+                    rows.first.wait_for()
+                    assert rows.count() == 13
+                    assert [r.locator('strong').inner_text() for r in (rows.first, rows.nth(1), rows.last)] == ['ธ.ค. 69', 'ม.ค. 70', 'ธ.ค. 70']
+                    assert loc('#decemberCarryTotal').inner_text() == '2 ผล'
+                    assert loc('#annualForecastTotal').inner_text() == '13 ผล'
+                    assert loc('#chalBottomGrandTotal').inner_text() == '15 ผล'
+                    assert not loc('#chalForecastYearSelect').count()
                     loc('#chalTreeTabs button').last.click()
                     assert loc('#chalTreeTabs').evaluate('e=>e.scrollWidth <= e.clientWidth+1')
                 if name == 'board2d':

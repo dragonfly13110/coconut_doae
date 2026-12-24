@@ -23,7 +23,8 @@ async function getForecast(request, env, user) {
   const districtParam = url.searchParams.get('district') ? String(url.searchParams.get('district')).trim() : null;
   const sampleTree = SAMPLE_TREES.find((t) => t.pos === treePos);
   const treeNo = Number(url.searchParams.get('tree_no') || sampleTree?.no || 1);
-  const harvestYear = Number(url.searchParams.get('year') || url.searchParams.get('harvest_year') || 2570);
+  const combined = url.searchParams.get('period') === 'dec69-70';
+  const harvestYear = combined ? 2570 : Number(url.searchParams.get('year') || url.searchParams.get('harvest_year') || 2570);
 
   if (!plotId) {
     return json({ error: 'กรุณาระบุรหัสแปลง (plot_id)' }, { status: 400 });
@@ -73,7 +74,7 @@ async function getForecast(request, env, user) {
   const plotMonthlyTotals = new Array(12).fill(0);
   let grandTotalFruits = 0;
   const activeTreesSet = new Set();
-  const completedPointsSet = new Set();
+
   const pointsSummary = {};
 
   SAMPLE_POINTS.forEach((p) => {
@@ -120,16 +121,11 @@ async function getForecast(request, env, user) {
     if (pointsSummary[p.label]) {
       pointsSummary[p.label].completedTrees = treeCount;
       pointsSummary[p.label].activeTrees = treeCount;
-      if (treeCount === SAMPLE_TREES.length) {
-        completedPointsSet.add(p.label);
-      }
     }
   });
 
   const totalTrees = SAMPLE_POINTS.length * SAMPLE_TREES.length; // 7 points x 5 trees = 35 sample trees
   const activeTreesCount = activeTreesSet.size;
-  const activePointsCompleted = completedPointsSet.size;
-  const activePointsWithData = Object.values(pointsSummary).filter((p) => p.completedTrees > 0).length;
 
   const avgFruitPerTree = activeTreesCount > 0 ? (grandTotalFruits / activeTreesCount) : 0;
   const estimatedPlotYieldPerYear = Math.round(avgFruitPerTree * (plot.trees_per_rai || 0) * (plot.productive_area_rai || 0));
@@ -147,7 +143,29 @@ async function getForecast(request, env, user) {
     }));
   }
 
+  // Keep annual statistics scoped to 2570. Only the editor and progress include Dec 2569.
+  const december = {};
+  if (combined) {
+    const { results } = await env.DB.prepare(`
+      SELECT point_label, tree_position, bunch_no, fruit_count FROM yield_forecasts
+      WHERE plot_id = ? AND harvest_year = 2569 AND harvest_month = 12 AND fruit_count > 0
+    `).bind(plotId).all();
+    for (const row of results) {
+      if (row.point_label === pointLabel && row.tree_position === treePos) {
+        december[row.bunch_no] = row.fruit_count;
+      }
+      const point = pointsSummary[row.point_label];
+      if (!point) continue;
+      if (!point.treeTotals[row.tree_position]) {
+        point.completedTrees++;
+        point.activeTrees++;
+      }
+      point.treeTotals[row.tree_position] = (point.treeTotals[row.tree_position] || 0) + row.fruit_count;
+      point.fruitCount += row.fruit_count;
+    }
+  }
   return json({
+    ...(combined ? { december } : {}),
     plot,
     pointLabel,
     treePos,
@@ -163,10 +181,10 @@ async function getForecast(request, env, user) {
     plotSummary: {
       plotMonthlyTotals,
       grandTotalFruits,
-      activeTreesCount,
+      activeTreesCount: Object.values(pointsSummary).reduce((sum, p) => sum + p.activeTrees, 0),
       totalTrees,
-      activePointsCompleted,
-      activePointsWithData,
+      activePointsCompleted: Object.values(pointsSummary).filter(p => p.activeTrees === SAMPLE_TREES.length).length,
+      activePointsWithData: Object.values(pointsSummary).filter(p => p.activeTrees > 0).length,
       totalPoints: SAMPLE_POINTS.length,
       avgFruitPerTree: Math.round(avgFruitPerTree * 10) / 10,
       estimatedPlotYieldPerYear,
@@ -195,6 +213,48 @@ async function saveForecast(request, env, user) {
   if (!canUserEditDistrict(user, plot.province_code, plot.district)) {
     return json({ error: 'ไม่มีสิทธิ์บันทึกข้อมูลนอกเขตพื้นที่รับผิดชอบของท่าน' }, { status: 403 });
   }
+
+  if (body.period === 'dec69-70') {
+    // One batch per tree. A move across years either commits both edits or neither.
+    const changes = body.changes;
+    if (!Array.isArray(changes) || !changes.length || changes.length > 40 ||
+        !SAMPLE_POINTS.some(p => p.label === pointLabel) ||
+        !SAMPLE_TREES.some(t => t.pos === treePos && t.no === treeNo)) {
+      return json({ error: 'กรุณาตรวจสอบต้นและจุดสำรวจ' }, { status: 400 });
+    }
+    const statements = [];
+    const seen = new Set();
+    for (const change of changes) {
+      const { harvest_year: year, harvest_month: month, bunch_no: bunch, fruit_count: count } = change;
+      const key = year + '/' + bunch;
+      if (seen.has(key) || !Number.isInteger(bunch) || bunch < 1 || bunch > 20 ||
+          !Number.isSafeInteger(count) || count < 0 || !Number.isInteger(month) ||
+          !(year === 2569 && month === 12 || year === 2570 && month >= 1 && month <= 12)) {
+        return json({ error: 'ตรวจเดือนเก็บเกี่ยวและจำนวนผลอีกครั้ง' }, { status: 400 });
+      }
+      seen.add(key);
+      statements.push(env.DB.prepare(`
+        DELETE FROM yield_forecasts WHERE plot_id = ? AND point_label = ? AND tree_position = ?
+          AND bunch_no = ? AND COALESCE(harvest_year, 2570) = ? AND (? = 2570 OR harvest_month = 12)
+      `).bind(plotId, pointLabel, treePos, bunch, year, year));
+      if (count) {
+        statements.push(env.DB.prepare(`
+          INSERT INTO yield_forecasts
+          (plot_id, province_code, tree_no, tree_position, point_label, bunch_no, harvest_month, fruit_count, harvest_year, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        `).bind(plotId, plot.province_code, treeNo, treePos, pointLabel, bunch, month, count, year));
+      }
+    }
+    await env.DB.batch(statements);
+    await recordSystemAuditLog(env.DB, {
+      action: 'update', targetType: 'forecast', targetId: plotId, targetLabel: plot.plot_label,
+      provinceCode: plot.province_code, districtName: plot.district, user,
+      summary: `แก้คาดการณ์ ธ.ค. 2569 ถึง ธ.ค. 2570 ${pointLabel} ต้นที่ ${treeNo} จำนวน ${changes.length} รายการ`,
+      afterData: { pointLabel, treeNo, treePos, changes },
+    });
+    return json({ success: true, period: body.period });
+  }
+  if (body.period || body.changes) return json({ error: 'ไม่รู้จักช่วงบันทึก' }, { status: 400 });
 
   // Deduplicate entries by bunch_no (1 bunch only belongs to 1 month per tree, last-write-wins)
   const bunchMap = new Map();

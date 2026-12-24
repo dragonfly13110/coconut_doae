@@ -848,17 +848,14 @@ test('Year 2569 Forecast: only months 11 and 12 (Nov-Dec) are saved, months 1-10
   assert.deepEqual(rows2569.map((r) => r.bunch_no).sort(), [18, 19, 20]);
 });
 
-test('UI: Year selector dropdown exists in index.html with 2570 and 2569 options', async () => {
-  const fs = await import('node:fs');
-  const path = await import('node:path');
-  const html = fs.readFileSync(path.join(process.cwd(), 'public', 'index.html'), 'utf-8');
-
-  assert.ok(html.includes('id="chalForecastYearSelect"'), 'Missing chalForecastYearSelect');
-  assert.ok(html.includes('value="2570"'), 'Missing year 2570 option');
-  assert.ok(html.includes('value="2569"'), 'Missing year 2569 option');
-  assert.ok(html.includes('id="chalYear2569Notice"'), 'Missing year 2569 notice banner');
+test('Forecast editor presents Dec 2569 and 2570 in a single view', async () => {
+  const { readFileSync } = await import('node:fs');
+  const html = readFileSync('public/index.html', 'utf8');
+  assert.doesNotMatch(html, /chalForecastYearSelect|chalYear2569Notice/);
+  assert.match(html, /ตาราง 13 เดือน/);
+  assert.match(html, /decemberCarryTotal/);
+  assert.match(html, /annualForecastTotal/);
 });
-
 
 test('District Account: can add new plot in their district and auto-defaults district', async () => {
   const { onRequest: onFarmersRequest } = await import('../functions/api/challenge/farmers.js');

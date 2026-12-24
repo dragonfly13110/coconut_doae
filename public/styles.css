@@ -2051,9 +2051,27 @@ th {
 }
 
 /* Month-grouped chart (12 bars) under the matrix */
+#chalForecastActionBar > div { flex-wrap:wrap; }
+#chalForecastActionBar .badge-plot { white-space:nowrap; }
+@media (max-width: 600px) {
+  #chalForecastActionBar > div { gap:5px !important; }
+  #chalForecastActionBar #chalSaveStatusBadge { flex-basis:100%; }
+}
+.forecast-period-totals { display:flex; flex-wrap:wrap; gap:6px; font-size:13px; }
+.forecast-period-totals span { padding:5px 10px; border-radius:7px; color:#14532d; background:#e6f6ed; }
+.forecast-period-totals span:first-child { color:#854d0e; background:#fff3d6; }
+.forecast-period-totals strong { margin-left:6px; }
+.forecast-month-guide { margin:0 0 9px; color:#41564e; font-size:13px; }
+.matrix-table .matrix-sticky-col { width:98px; min-width:98px; max-width:98px; }
+.matrix-table .month-title-group strong { font-size:12px; white-space:nowrap; }
+.matrix-row-month.carry-month td { background:#fff9eb; border-bottom:2px solid #e9bc61; }
+.matrix-row-month.carry-month .matrix-sticky-col { background:#fff1d0; }
+.matrix-row-month.carry-month strong, .month-bar:first-child .month-bar-name { color:#8d4e0c; }
+.matrix-row-month .month-title-group small { color:#526960; font-size:10px; white-space:nowrap; }
 .month-chart {
+  min-width:660px;
   display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-template-columns: repeat(13, minmax(0, 1fr));
   gap: 4px;
   padding: 6px 6px 8px;
   background: #f8fafc;
@@ -2062,6 +2080,8 @@ th {
 }
 
 .month-bar {
+  background: transparent;
+  font: inherit;
   display: flex;
   flex-direction: column;
   align-items: center;

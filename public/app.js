@@ -1,4 +1,4 @@
-import { initChallenge, showChalTab } from './challenge.js';
+import { initChallenge, showChalTab } from './challenge.js?v=2.12';
 import {
   normalizeEntryInput,
   calculateProgressPercent,
@@ -1189,7 +1189,7 @@ function showApp() {
   el('provinceWrap').hidden = !isAdmin;
   if (!isAdmin) el('province').value = state.user.province_code;
 
-  switchSystemMode(state.systemMode || 'quality');
+  switchSystemMode(location.hash === '#forecast' ? 'challenge' : state.systemMode || 'quality');
 }
 
 function switchSystemMode(mode) {

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ระบบติดตามสถานการณ์การผลิตมะพร้าวน้ำหอม กรมส่งเสริมการเกษตร - DOAE</title>
-  <link rel="stylesheet" href="/styles.css?v=2.11">
+  <link rel="stylesheet" href="/styles.css?v=2.12">
   <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/vendor/leaflet/MarkerCluster.css">
   <link rel="stylesheet" href="/vendor/leaflet/MarkerCluster.Default.css">
@@ -1134,21 +1134,21 @@
           <div class="kpi-card highlight">
             <div class="kpi-icon">🌴</div>
             <div class="kpi-body">
-              <span class="kpi-title">ผลผลิตคาดการณ์ต้นนี้ (ทั้งปี)</span>
+              <span class="kpi-title">ผลผลิตต้นนี้ ปี 2570</span>
               <strong class="kpi-val" id="chalTreeTotalVal">0 ผล/ปี</strong>
             </div>
           </div>
           <div class="kpi-card">
             <div class="kpi-icon">🥥</div>
             <div class="kpi-body">
-              <span class="kpi-title">เฉลี่ยต่อทะลาย (20 ทะลาย)</span>
+              <span class="kpi-title">เฉลี่ยต่อทะลาย ปี 2570</span>
               <strong class="kpi-val" id="chalTreeAvgBunchVal">-</strong>
             </div>
           </div>
           <div class="kpi-card">
             <div class="kpi-icon">🚜</div>
             <div class="kpi-body">
-              <span class="kpi-title">ประมาณการผลผลิตทั้งแปลง</span>
+              <span class="kpi-title">ประมาณการทั้งแปลง ปี 2570</span>
               <strong class="kpi-val" id="chalPlotEstimatedYield">0 ผล/แปลง/ปี</strong>
             </div>
           </div>
@@ -1229,62 +1229,47 @@
             <div class="cycle-badge-icon" style="width:32px; height:32px; font-size:16px; border-radius:8px;">🥥</div>
             <div style="min-width:0;">
               <div class="cycle-helper-title" style="font-size:13px; gap:6px; flex-wrap:wrap;">
-                <strong>วงจรรอบตัด 21 วัน (~17-18 ทะลาย/ปี)</strong>
+                <strong>จัดรอบตัดล่วงหน้า</strong>
                 <span class="cycle-pill-tag" style="font-size:10px; padding:1px 7px;">คำนวณอัตโนมัติ</span>
-                <span style="font-size:11.5px; color:#64748b; font-weight:400;">— กำหนดวันตัดทะลายแรกเพื่อวางลงตารางทันที</span>
+                <span style="font-size:11.5px; color:#64748b; font-weight:400;">กำหนดวันตัดทะลายแรก ระบบจะเติมเฉพาะทะลายที่ยังว่าง</span>
               </div>
             </div>
           </div>
           <div class="cycle-helper-controls" style="gap:8px; align-items:center; flex-wrap:wrap;">
             <div class="cycle-control-group" style="flex-direction:row; align-items:center; gap:5px;">
               <label for="chalCycleStartDate" style="white-space:nowrap; font-size:11.5px;">เริ่มตัดทะลาย 1:</label>
-              <input type="date" id="chalCycleStartDate" value="2027-01-01" class="cycle-date-input" style="height:32px; min-height:32px; padding:0 8px; font-size:12px;" />
+              <input type="date" id="chalCycleStartDate" required min="2026-12-01" max="2027-12-31" value="2027-01-01" class="cycle-date-input" style="height:32px; min-height:32px; padding:0 8px; font-size:12px;" />
             </div>
             <div class="cycle-control-group" style="flex-direction:row; align-items:center; gap:4px;">
               <label for="chalCycleInterval" style="white-space:nowrap; font-size:11.5px;">รอบ(วัน):</label>
-              <input type="number" id="chalCycleInterval" value="21" min="15" max="30" class="cycle-num-input" style="width:52px; height:32px; min-height:32px; padding:0 4px; font-size:12px;" />
+              <input type="number" id="chalCycleInterval" required value="21" min="15" max="30" class="cycle-num-input" style="width:52px; height:32px; min-height:32px; padding:0 4px; font-size:12px;" />
             </div>
             <div class="cycle-control-group" style="flex-direction:row; align-items:center; gap:4px;">
               <label for="chalCycleAvgFruits" style="white-space:nowrap; font-size:11.5px;">เฉลี่ย(ผล):</label>
-              <input type="number" id="chalCycleAvgFruits" value="12" min="1" max="50" class="cycle-num-input" style="width:52px; height:32px; min-height:32px; padding:0 4px; font-size:12px;" />
+              <input type="number" id="chalCycleAvgFruits" required value="12" min="1" max="50" class="cycle-num-input" style="width:52px; height:32px; min-height:32px; padding:0 4px; font-size:12px;" />
             </div>
             <button type="button" id="chalBtnAutoProject" class="button primary small" style="height:32px; padding:0 12px; font-size:12px; white-space:nowrap; display:flex; align-items:center; gap:4px;">
-              <span>⚡ จัดรอบตัด 21 วัน</span>
+              <span>⚡ เติมรอบตัด</span>
             </button>
           </div>
         </div>
 
-        <!-- View Switcher & Year Selector -->
+        <!-- Forecast views -->
         <div class="forecast-view-switcher" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
           <div class="f-view-switcher-left" style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
             <button type="button" id="chalViewBtnMatrix" class="f-view-btn active" onclick="window.chalSwitchForecastView('matrix')" style="padding:6px 13px; font-size:12.5px;">
-              <span>📊 มุมมองตาราง 12 เดือน (แบบที่ 2)</span>
+              <span>📊 ตาราง 13 เดือน (แบบที่ 2)</span>
             </button>
             <button type="button" id="chalViewBtnTimeline" class="f-view-btn" onclick="window.chalSwitchForecastView('timeline')" style="padding:6px 13px; font-size:12.5px;">
-              <span>📅 มุมมองไทม์ไลน์รอบตัด 21 วัน (Timeline 20 ทะลาย)</span>
+              <span>📅 ดูตามรอบตัด</span>
             </button>
           </div>
-          <div class="f-view-switcher-right" style="display:flex; align-items:center; gap:6px; margin-left:auto;">
-            <label for="chalForecastYearSelect" style="font-weight:700; font-size:12.5px; color:#1e293b; display:flex; align-items:center; gap:4px; white-space:nowrap;">
-              <span>📅</span> <span>เลือกปีบันทึก:</span>
-            </label>
-            <select id="chalForecastYearSelect" class="f-year-select" style="font-weight:700; font-size:12.5px; padding:5px 12px; border-radius:8px; border:1.5px solid #059669; background:#ecfdf5; color:#065f46; cursor:pointer;" onchange="window.chalOnForecastYearChange(this.value)">
-              <option value="2570" selected>ปี 2570 (ปีประเมินหลัก - ทั้ง 12 เดือน)</option>
-              <option value="2569">ปี 2569 (เริ่มเก็บล่วงหน้า - พ.ย. ถึง ธ.ค.)</option>
-            </select>
+          <div class="forecast-period-totals" aria-live="polite">
+            <span>ธ.ค. 69 <strong id="decemberCarryTotal">0 ผล</strong></span>
+            <span>รวมปี 70 <strong id="annualForecastTotal">0 ผล</strong></span>
           </div>
         </div>
-
-        <!-- Year 2569 Notice Banner -->
-        <div id="chalYear2569Notice" class="year-notice-banner" style="display:none; margin: 0 0 10px 0; padding: 8px 14px; background: #fffbeb; border: 1.5px solid #fde68a; border-radius: 8px; color: #92400e; font-size: 12px; line-height: 1.4;">
-          <div style="display:flex; align-items:center; gap:8px;">
-            <span style="font-size:16px; line-height:1;">🍂</span>
-            <div>
-              <strong style="color:#b45309;">ตารางปี 2569 (เก็บล่วงหน้าปลายปี):</strong> 
-              เปิดบันทึกเฉพาะ <strong>พ.ย. และ ธ.ค. (ทะลายที่ 18–20)</strong> • ม.ค. – ต.ค. ปิดแถบสีเทา
-            </div>
-          </div>
-        </div>
+        <p class="forecast-month-guide">กรอกจำนวนผลตาม<strong>เดือนที่คาดว่าจะตัด</strong> ถ้าทะลายถัดไปตัดเดือนมกราคม ให้ลงแถว ม.ค. 70 ได้เลย</p>
 
         <!-- Compact Single-Line Live Save Status & Action Bar -->
         <div class="forecast-action-bar" id="chalForecastActionBar" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; padding:8px 14px; background:#f0fdf4; border:1.5px solid #86efac; border-radius:10px; margin-bottom:10px;">
@@ -1292,7 +1277,7 @@
             <div style="display:flex; align-items:center; gap:6px;">
               <span style="font-size:16px; line-height:1;">🌴</span>
               <strong id="chalActionBarTreeTitle" style="font-size:13.5px; color:#065f46; white-space:nowrap;">จุดที่ 1 — ต้นที่ 1 (C)</strong>
-              <span id="chalActionBarYearBadge" class="badge-plot" style="background:#e0f2fe; color:#0369a1; font-size:11px; font-weight:700; padding:1px 7px; border-radius:999px;">ปี 2570</span>
+              <span id="chalActionBarYearBadge" class="badge-plot" style="background:#e0f2fe; color:#0369a1; font-size:11px; font-weight:700; padding:1px 7px; border-radius:999px;">ธ.ค. 69 ถึง ธ.ค. 70</span>
             </div>
             <span style="color:#cbd5e1; font-size:13px;">|</span>
             <div id="chalSaveStatusBadge" style="font-size:12px; font-weight:600; color:#15803d; display:flex; align-items:center; gap:6px;">
@@ -1321,7 +1306,7 @@
           <div class="matrix-bottom-save-bar" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:14px; padding:16px 22px; background:#f8fafc; border:1.5px solid #cbd5e1; border-radius:10px; margin-top:16px; box-shadow:0 2px 6px rgba(0,0,0,0.03);">
             <div>
               <div style="font-size:14.5px; font-weight:700; color:#1e293b;">
-                ยอดรวมผลผลิตต้นนี้: <span id="chalBottomGrandTotal" class="text-success" style="font-size:18px; font-weight:800;">0 ผล</span>
+                รวม 13 เดือน <span id="chalBottomGrandTotal" class="text-success" style="font-size:18px; font-weight:800;">0 ผล</span>
               </div>
               <div id="chalBottomSaveStatus" style="font-size:12.5px; color:#64748b; margin-top:3px;">
                 กดปุ่มด้านขวาเพื่อบันทึกข้อมูลลงฐานข้อมูลระบบ (ตรวจสอบสถานะหลังบันทึก)
@@ -1340,12 +1325,7 @@
         <div id="chalTimelineViewWrap" hidden>
           <div class="timeline-table-toolbar">
             <div class="timeline-toolbar-left">
-              <span class="timeline-toolbar-title">📅 ตารางแจกแจงรอบเก็บเกี่ยว 21 วัน (20 ทะลาย)</span>
-              <span class="badge-plot">รอบละ 21 วัน • ในรอบปี 2570 เก็บได้ 18 ทะลาย</span>
-            </div>
-            <div class="timeline-toolbar-legend">
-              <span class="legend-item"><span class="legend-dot green"></span>รอบตัด 2 ทะลาย/เดือน (6 เดือน)</span>
-              <span class="legend-item"><span class="legend-dot gray"></span>รอบตัดข้ามปี 2570 (2 ทะลาย)</span>
+              <span class="timeline-toolbar-title">รอบตัดตั้งแต่ ธ.ค. 2569 ถึง ธ.ค. 2570</span>
             </div>
           </div>
           <div class="table-wrap timeline-table-wrap" id="chalTimelineSchedule">
@@ -1356,7 +1336,7 @@
           <div class="timeline-bottom-save-bar" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:14px; padding:16px 22px; background:#f8fafc; border:1.5px solid #cbd5e1; border-radius:10px; margin-top:16px; box-shadow:0 2px 6px rgba(0,0,0,0.03);">
             <div>
               <div style="font-size:14.5px; font-weight:700; color:#1e293b;">
-                ยอดรวมผลผลิตรอบ 21 วัน: <span id="chalTimelineBottomGrandTotal" class="text-success" style="font-size:18px; font-weight:800;">0 ผล</span>
+                รวม 13 เดือน <span id="chalTimelineBottomGrandTotal" class="text-success" style="font-size:18px; font-weight:800;">0 ผล</span>
               </div>
               <div id="chalTimelineBottomSaveStatus" style="font-size:12.5px; color:#64748b; margin-top:3px;">
                 กดปุ่มด้านขวาเพื่อบันทึกข้อมูลลงฐานข้อมูลระบบ
@@ -1396,7 +1376,7 @@
                 <li>เลือกแปลงเกษตรกรที่ต้องการประเมินผลผลิต</li>
                 <li>คลิกเลือก <strong>จุดสำรวจ (📍 จุดที่ 1 ถึง 7)</strong> ให้ครบตามผังแปลง</li>
                 <li>เลือก <strong>ต้นตัวอย่าง (ต้นที่ 1 ถึง 5)</strong></li>
-                <li>กรอกจำนวนลูกต่อทะลายในตาราง 12 เดือน หรือกด <strong>"⚡ จัดรอบตัด 21 วันอัตโนมัติ"</strong></li>
+                <li>กรอกจำนวนลูกต่อทะลายตามเดือนที่คาดว่าจะตัด ตั้งแต่ ธ.ค. 2569 ถึง ธ.ค. 2570 หรือกด <strong>"⚡ เติมรอบตัด"</strong></li>
                 <li>ตรวจสอบยอดผลผลิตรวม และกดปุ่ม <strong>"💾 บันทึกข้อมูลคาดการณ์"</strong></li>
               </ol>
             </div>
@@ -2728,7 +2708,7 @@
   <!-- Leaflet (vendored locally, offline-first) — global `L` must load BEFORE the app module -->
   <script src="/vendor/leaflet/leaflet.js"></script>
   <script src="/vendor/leaflet/leaflet.markercluster.js"></script>
-  <script type="module" src="/app.js"></script>
+  <script type="module" src="/app.js?v=2.12"></script>
   <!-- Global Floating Toast Notification Container -->
   <div id="chalToastContainer" style="position:fixed; top:24px; right:24px; z-index:999999; display:flex; flex-direction:column; gap:10px; pointer-events:none;"></div>
 </body>
