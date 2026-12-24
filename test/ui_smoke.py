@@ -108,12 +108,22 @@ with sync_playwright() as pw:
                     start.fill('2027-01-01')
                     interval.fill('21')
                     interval.blur()
-                    assert '2 ผล' in cuts.first.inner_text()
+                    assert cuts.first.locator('input').input_value() == '2'
+                    assert 'ยกมา' not in cuts.first.inner_text()
                     assert 'ม.ค. 2570' not in cuts.first.inner_text()
                     assert cuts.nth(1).locator('td').nth(1).inner_text() == '1 ม.ค. 2570'
                     assert cuts.nth(2).locator('td').nth(1).inner_text() == '22 ม.ค. 2570'
                     assert cuts.nth(3).locator('td').nth(1).inner_text() == 'ธ.ค. 2570'
                     assert cuts.last.locator('.timeline-cumul-val').inner_text() == '15'
+                    cuts.first.locator('input').fill('7')
+                    assert loc('#decemberCarryTotal').inner_text() == '7 ผล'
+                    assert loc('#annualForecastTotal').inner_text() == '13 ผล'
+                    loc('#addDecember').click()
+                    cuts.nth(1).locator('input').fill('3')
+                    assert cuts.last.locator('.timeline-cumul-val').inner_text() == '23'
+                    assert loc('#annualForecastTotal').inner_text() == '13 ผล'
+                    cuts.nth(1).locator('input').clear()
+                    cuts.first.locator('input').fill('2')
                     loc('#chalViewBtnMatrix').click()
                     loc('#chalTreeTabs button').last.click()
                     assert loc('#chalTreeTabs').evaluate('e=>e.scrollWidth <= e.clientWidth+1')

@@ -1426,12 +1426,14 @@ function matrixInput(bunch, slot) {
   return document.querySelector(`#chalMatrixTableWrap input[data-bunch="${bunch}"][data-slot="${slot}"]`);
 }
 
-function renderTimelineSchedule(data) {
+function renderTimelineSchedule(data, extraDecember = []) {
   if (!forecastEditor) return;
   const matrix = data.matrixMap;
   const [previous, ...schedule] = get21DaySchedule(true);
-  // A December start already has its own dated cuts. Otherwise show a carry row.
+  // Keep December entries separate from January even when their bunch numbers match.
   const carry = schedule[0].year === 2027;
+  const december = schedule.map(item => item.bunch).filter(b => matrix[`${b}_0`] || extraDecember.includes(b));
+  if (carry && !december.length) december.push(1);
   const rows = schedule.flatMap(item => {
     const slots = bunchSlots(matrix, item.bunch).filter(slot => !carry || slot !== 0);
     return (slots.length ? slots : [item.slot]).map(actual => ({
@@ -1447,13 +1449,17 @@ function renderTimelineSchedule(data) {
     <table class="data-table timeline-table">
       <thead><tr><th>ทะลาย</th><th>วันที่ / เดือน</th><th>ที่มา</th><th>รอบในเดือน</th><th>ระยะห่าง</th><th>จำนวนผล</th><th>สะสม (ผล)</th><th>สัดส่วน</th></tr></thead>
       <tbody>
-        ${carry ? `<tr class="timeline-carry">
-          <td>ยกมา</td><td>${previous.slot === 0 ? previous.thaiDate : 'ธ.ค. 2569'}</td>
-          <td>${previous.slot === 0 ? `ย้อนหลัง ${interval} วัน` : 'ยอดเดือน ธ.ค. 69'}</td>
-          <td colspan="2"><button type="button" class="button ghost small" id="editDecember">ดู / แก้ไขรายทะลาย</button></td>
-          <td class="carry-count"></td><td class="timeline-cumul-val"></td>
+        ${carry ? december.map((b, i) => `<tr class="timeline-carry">
+          <td><span class="tree-badge">${b}</span></td>
+          <td>${!i && previous.slot === 0 ? previous.thaiDate : 'ธ.ค. 2569'}</td>
+          <td>${!i && previous.slot === 0 ? `ย้อนหลัง ${interval} วัน` : 'เดือนที่กรอก'}</td>
+          <td>${i + 1}</td>
+          <td>${i === december.length - 1 && december.length < 20 && forecastEditor.canEdit
+            ? '<button type="button" class="button ghost small" id="addDecember">+ ทะลาย ธ.ค.</button>' : '-'}</td>
+          <td>${forecastInput(b, 0, matrix[`${b}_0`], true)}</td>
+          <td class="timeline-cumul-val"></td>
           <td><div class="timeline-progress-cell"><div class="timeline-progress-track"><div class="timeline-progress-fill"></div></div><span class="timeline-progress-text"></span></div></td>
-        </tr>` : ''}
+        </tr>`).join('') : ''}
         ${carry && previous.slot !== 0 ? `<tr class="previous-cut">
           <td>รอบก่อน</td><td>${previous.thaiDate}</td><td>ย้อนหลัง ${interval} วัน</td>
           <td colspan="5">วันที่คำนวณเพื่อใช้อ้างอิง</td>
@@ -1471,11 +1477,11 @@ function renderTimelineSchedule(data) {
         </tr>`).join('')}</tbody>
     </table>`;
   const wrap = cel('chalTimelineSchedule');
-  if (carry) cel('editDecember').onclick = () => {
-    window.chalSwitchForecastView('matrix');
-    const first = schedule.find(item => matrix[`${item.bunch}_0`])?.bunch || 1;
-    matrixInput(first, 0).focus();
-  };
+  cel('addDecember')?.addEventListener('click', () => {
+    const next = schedule.find(item => !december.includes(item.bunch)).bunch;
+    renderTimelineSchedule(data, [...december, next]);
+    wrap.querySelector(`input[data-slot="0"][data-bunch="${next}"]`).focus();
+  });
   wrap.onkeydown = event => {
     if (!['Enter','ArrowDown','ArrowUp'].includes(event.key)) return;
     event.preventDefault();
@@ -1487,13 +1493,7 @@ function renderTimelineSchedule(data) {
 
 function updateTimelineTotals() {
   const rows = Array.from(cel('chalTimelineSchedule').querySelectorAll('tbody tr:not(.previous-cut)'));
-  const counts = rows.map(row => {
-    if (!row.classList.contains('timeline-carry')) return Number(row.querySelector('input')?.value) || 0;
-    const total = Array.from(document.querySelectorAll('#chalMatrixTableWrap input[data-slot="0"]'))
-      .reduce((sum, input) => sum + Number(input.value), 0);
-    row.querySelector('.carry-count').textContent = total + ' ผล';
-    return total;
-  });
+  const counts = rows.map(row => Number(row.querySelector('input')?.value) || 0);
   const total = counts.reduce((n, x) => n + x, 0);
   let cumulative = 0;
   rows.forEach((row, i) => {
@@ -1513,6 +1513,7 @@ window.chalOnMatrixInput = input => {
   const value = Number(input.value);
   if (value > 0 && !matrix[`${bunch}_${slot}`]) {
     for (const prev of bunchSlots(matrix, bunch)) {
+      if (slotYear(prev) !== slotYear(slot) && input.classList.contains('timeline-fruit-input')) continue;
       if (slotYear(prev) !== slotYear(slot) &&
           !confirm(`ทะลาย ${bunch} มี ${matrix[bunch + '_' + prev]} ผลใน ${slotLabel(prev)} ต้องการย้ายมาที่ ${slotLabel(slot)} หรือไม่? กดยกเลิกเพื่อเก็บข้อมูลทั้งสองปี`)) continue;
       delete matrix[`${bunch}_${prev}`];
