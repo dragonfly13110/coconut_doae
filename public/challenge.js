@@ -1294,14 +1294,15 @@ window.chalSelectTree = (pos) => {
   loadForecastMatrix();
 };
 
-function get21DaySchedule() {
+function get21DaySchedule(includePrevious = false) {
   const start = cel('chalCycleStartDate').value || DEFAULT_CYCLE_START;
   const interval = Number(cel('chalCycleInterval').value) || 21;
   const [year, month, day] = start.split('-').map(Number);
   const date = new Date(year, month - 1, day);
-  return Array.from({length: 20}, (_, i) => {
+  if (includePrevious) date.setDate(date.getDate() - interval);
+  return Array.from({length: includePrevious ? 21 : 20}, (_, i) => {
     const item = {
-      bunch: i + 1, month: date.getMonth() + 1, year: date.getFullYear(),
+      bunch: includePrevious ? i : i + 1, month: date.getMonth() + 1, year: date.getFullYear(),
       thaiDate: `${date.getDate()} ${MONTH_NAMES[date.getMonth()]} ${date.getFullYear() + BE_OFFSET}`,
     };
     date.setDate(date.getDate() + interval);
@@ -1428,7 +1429,7 @@ function matrixInput(bunch, slot) {
 function renderTimelineSchedule(data) {
   if (!forecastEditor) return;
   const matrix = data.matrixMap;
-  const schedule = get21DaySchedule();
+  const [previous, ...schedule] = get21DaySchedule(true);
   // A December start already has its own dated cuts. Otherwise show a carry row.
   const carry = schedule[0].year === 2027;
   const rows = schedule.flatMap(item => {
@@ -1447,10 +1448,15 @@ function renderTimelineSchedule(data) {
       <thead><tr><th>ทะลาย</th><th>วันที่ / เดือน</th><th>ที่มา</th><th>รอบในเดือน</th><th>ระยะห่าง</th><th>จำนวนผล</th><th>สะสม (ผล)</th><th>สัดส่วน</th></tr></thead>
       <tbody>
         ${carry ? `<tr class="timeline-carry">
-          <td>ยกมา</td><td>1 ธ.ค. 2569</td><td>เริ่มเดือน ธ.ค. 69</td>
+          <td>ยกมา</td><td>${previous.slot === 0 ? previous.thaiDate : 'ธ.ค. 2569'}</td>
+          <td>${previous.slot === 0 ? `ย้อนหลัง ${interval} วัน` : 'ยอดเดือน ธ.ค. 69'}</td>
           <td colspan="2"><button type="button" class="button ghost small" id="editDecember">ดู / แก้ไขรายทะลาย</button></td>
           <td class="carry-count"></td><td class="timeline-cumul-val"></td>
           <td><div class="timeline-progress-cell"><div class="timeline-progress-track"><div class="timeline-progress-fill"></div></div><span class="timeline-progress-text"></span></div></td>
+        </tr>` : ''}
+        ${carry && previous.slot !== 0 ? `<tr class="previous-cut">
+          <td>รอบก่อน</td><td>${previous.thaiDate}</td><td>ย้อนหลัง ${interval} วัน</td>
+          <td colspan="5">วันที่คำนวณเพื่อใช้อ้างอิง</td>
         </tr>` : ''}
         ${rows.map(({bunch, thaiDate, actual, matches}, i) => `
         <tr class="${actual === null ? 'is-cross-year-row' : ''}">
@@ -1480,7 +1486,7 @@ function renderTimelineSchedule(data) {
 }
 
 function updateTimelineTotals() {
-  const rows = Array.from(cel('chalTimelineSchedule').querySelectorAll('tbody tr'));
+  const rows = Array.from(cel('chalTimelineSchedule').querySelectorAll('tbody tr:not(.previous-cut)'));
   const counts = rows.map(row => {
     if (!row.classList.contains('timeline-carry')) return Number(row.querySelector('input')?.value) || 0;
     const total = Array.from(document.querySelectorAll('#chalMatrixTableWrap input[data-slot="0"]'))

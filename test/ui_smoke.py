@@ -90,7 +90,24 @@ with sync_playwright() as pw:
                     loc('#chalViewBtnTimeline').click()
                     cuts = loc('#chalTimelineSchedule tbody tr')
                     assert cuts.count() == 21
-                    assert '1 ธ.ค. 2569' in cuts.first.inner_text()
+                    previous = cuts.first.locator('td').nth(1)
+                    assert previous.inner_text() == '11 ธ.ค. 2569'
+                    interval = loc('#chalCycleInterval')
+                    interval.fill('20')
+                    interval.blur()
+                    assert previous.inner_text() == '12 ธ.ค. 2569'
+                    start = loc('#chalCycleStartDate')
+                    start.fill('2027-01-05')
+                    start.blur()
+                    assert previous.inner_text() == '16 ธ.ค. 2569'
+                    start.fill('2027-02-01')
+                    start.blur()
+                    assert previous.inner_text() == 'ธ.ค. 2569'
+                    assert '12 ม.ค. 2570' in loc('.previous-cut').inner_text()
+                    assert cuts.last.locator('.timeline-cumul-val').inner_text() == '15'
+                    start.fill('2027-01-01')
+                    interval.fill('21')
+                    interval.blur()
                     assert '2 ผล' in cuts.first.inner_text()
                     assert 'ม.ค. 2570' not in cuts.first.inner_text()
                     assert cuts.nth(1).locator('td').nth(1).inner_text() == '1 ม.ค. 2570'
