@@ -1428,27 +1428,48 @@ function matrixInput(bunch, slot) {
 function renderTimelineSchedule(data) {
   if (!forecastEditor) return;
   const matrix = data.matrixMap;
-  // Existing records may use the same bunch number in both years. Show both.
-  const rows = get21DaySchedule().flatMap(item => {
-    const slots = bunchSlots(matrix, item.bunch);
-    return (slots.length ? slots : [item.slot]).map(slot => ({ ...item, actual: slot }));
+  const schedule = get21DaySchedule();
+  // A December start already has its own dated cuts. Otherwise show a carry row.
+  const carry = schedule[0].year === 2027;
+  const rows = schedule.flatMap(item => {
+    const slots = bunchSlots(matrix, item.bunch).filter(slot => !carry || slot !== 0);
+    return (slots.length ? slots : [item.slot]).map(actual => ({
+      ...item, actual, matches: actual !== null && actual === item.slot,
+    }));
   });
+  const interval = Number(cel('chalCycleInterval').value) || 21;
+  const note = rows.some(row => row.actual !== null && !row.matches)
+    ? '<p class="forecast-month-guide">แถวที่ระบุเฉพาะเดือนยึดตามข้อมูลที่กรอก เพราะวันจากรอบตัดไม่ตรงเดือน ลองตรวจวันเริ่มตัดทะลายแรกและระยะห่าง</p>'
+    : '';
   cel('chalTimelineSchedule').innerHTML = `
+    ${note}
     <table class="data-table timeline-table">
-      <thead><tr><th>ทะลาย</th><th>วันที่ตามรอบตัด</th><th>เดือนที่คาดว่าจะตัด</th><th>รอบในเดือน</th><th>ระยะห่าง</th><th>จำนวนผล</th><th>สะสม (ผล)</th><th>สัดส่วน</th></tr></thead>
-      <tbody>${rows.map(({bunch, thaiDate, slot, actual}) => `
+      <thead><tr><th>ทะลาย</th><th>วันที่ / เดือน</th><th>ที่มา</th><th>รอบในเดือน</th><th>ระยะห่าง</th><th>จำนวนผล</th><th>สะสม (ผล)</th><th>สัดส่วน</th></tr></thead>
+      <tbody>
+        ${carry ? `<tr class="timeline-carry">
+          <td>ยกมา</td><td>1 ธ.ค. 2569</td><td>เริ่มเดือน ธ.ค. 69</td>
+          <td colspan="2"><button type="button" class="button ghost small" id="editDecember">ดู / แก้ไขรายทะลาย</button></td>
+          <td class="carry-count"></td><td class="timeline-cumul-val"></td>
+          <td><div class="timeline-progress-cell"><div class="timeline-progress-track"><div class="timeline-progress-fill"></div></div><span class="timeline-progress-text"></span></div></td>
+        </tr>` : ''}
+        ${rows.map(({bunch, thaiDate, actual, matches}, i) => `
         <tr class="${actual === null ? 'is-cross-year-row' : ''}">
           <td><span class="tree-badge">${bunch}</span></td>
-          <td>${thaiDate}</td>
-          <td>${actual === null ? 'นอกช่วงบันทึก' : slotLabel(actual) + (actual !== slot ? ' (ตามตาราง)' : '')}</td>
+          <td>${matches || actual === null ? thaiDate : MONTH_NAMES[(actual || 12) - 1] + ' ' + slotYear(actual)}</td>
+          <td>${actual === null ? 'นอกช่วงบันทึก' : matches ? 'คำนวณจากรอบตัด' : 'เดือนที่กรอก'}</td>
           <td>${actual === null ? '-' : rows.filter(r => r.actual === actual && r.bunch <= bunch).length}</td>
-          <td>${bunch === 1 ? 'เริ่มต้น' : '+' + (Number(cel('chalCycleInterval').value) || 21) + ' วัน'}</td>
+          <td>${!i ? 'เริ่มต้น' : matches && rows[i - 1].matches && rows[i - 1].bunch === bunch - 1 ? '+' + interval + ' วัน' : '-'}</td>
           <td>${actual === null ? '-' : forecastInput(bunch, actual, matrix[`${bunch}_${actual}`], true)}</td>
           <td class="timeline-cumul-val"></td>
           <td><div class="timeline-progress-cell"><div class="timeline-progress-track"><div class="timeline-progress-fill"></div></div><span class="timeline-progress-text"></span></div></td>
         </tr>`).join('')}</tbody>
     </table>`;
   const wrap = cel('chalTimelineSchedule');
+  if (carry) cel('editDecember').onclick = () => {
+    window.chalSwitchForecastView('matrix');
+    const first = schedule.find(item => matrix[`${item.bunch}_0`])?.bunch || 1;
+    matrixInput(first, 0).focus();
+  };
   wrap.onkeydown = event => {
     if (!['Enter','ArrowDown','ArrowUp'].includes(event.key)) return;
     event.preventDefault();
@@ -1460,7 +1481,13 @@ function renderTimelineSchedule(data) {
 
 function updateTimelineTotals() {
   const rows = Array.from(cel('chalTimelineSchedule').querySelectorAll('tbody tr'));
-  const counts = rows.map(row => Number(row.querySelector('input')?.value) || 0);
+  const counts = rows.map(row => {
+    if (!row.classList.contains('timeline-carry')) return Number(row.querySelector('input')?.value) || 0;
+    const total = Array.from(document.querySelectorAll('#chalMatrixTableWrap input[data-slot="0"]'))
+      .reduce((sum, input) => sum + Number(input.value), 0);
+    row.querySelector('.carry-count').textContent = total + ' ผล';
+    return total;
+  });
   const total = counts.reduce((n, x) => n + x, 0);
   let cumulative = 0;
   rows.forEach((row, i) => {

@@ -87,6 +87,17 @@ with sync_playwright() as pw:
                     assert loc('#annualForecastTotal').inner_text() == '13 ผล'
                     assert loc('#chalBottomGrandTotal').inner_text() == '15 ผล'
                     assert not loc('#chalForecastYearSelect').count()
+                    loc('#chalViewBtnTimeline').click()
+                    cuts = loc('#chalTimelineSchedule tbody tr')
+                    assert cuts.count() == 21
+                    assert '1 ธ.ค. 2569' in cuts.first.inner_text()
+                    assert '2 ผล' in cuts.first.inner_text()
+                    assert 'ม.ค. 2570' not in cuts.first.inner_text()
+                    assert cuts.nth(1).locator('td').nth(1).inner_text() == '1 ม.ค. 2570'
+                    assert cuts.nth(2).locator('td').nth(1).inner_text() == '22 ม.ค. 2570'
+                    assert cuts.nth(3).locator('td').nth(1).inner_text() == 'ธ.ค. 2570'
+                    assert cuts.last.locator('.timeline-cumul-val').inner_text() == '15'
+                    loc('#chalViewBtnMatrix').click()
                     loc('#chalTreeTabs button').last.click()
                     assert loc('#chalTreeTabs').evaluate('e=>e.scrollWidth <= e.clientWidth+1')
                 if name == 'board2d':

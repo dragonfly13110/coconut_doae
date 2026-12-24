@@ -1,4 +1,4 @@
-import { initChallenge, showChalTab } from './challenge.js?v=2.12';
+import { initChallenge, showChalTab } from './challenge.js?v=2.13';
 import {
   normalizeEntryInput,
   calculateProgressPercent,

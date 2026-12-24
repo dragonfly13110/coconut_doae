@@ -2434,6 +2434,8 @@ th {
   background: #f0fdf4 !important;
 }
 
+.timeline-table tr.timeline-carry td { background:#fff4d8; color:#804609; font-weight:700; }
+
 .timeline-table tr.is-double-row {
   background: rgba(240, 253, 244, 0.55);
 }
